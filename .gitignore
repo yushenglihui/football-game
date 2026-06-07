@@ -1,0 +1,40 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# PyInstaller build artifacts
+build/
+dist/
+
+# Virtual environments
+.venv*/
+venv/
+env/
+*.egg-info/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Testing
+.pytest_cache/
+*.egg
+
+# Debug / error reports
+报错/
+
+# Logs
+*.log
+_crash_log.txt
+
+# Temporary files
+*.tmp
+*.temp

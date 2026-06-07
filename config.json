@@ -1,0 +1,459 @@
+{
+  "gameplay": {
+    "fps": 60,
+    "match_time": 90,
+    "golden_goal_time": 90
+  },
+  "display": {
+    "screen_width": 1000,
+    "screen_height": 620
+  },
+  "controls": {
+    "player1": {
+      "up": "K_w",
+      "down": "K_s",
+      "left": "K_a",
+      "right": "K_d",
+      "kick": "K_SPACE",
+      "sprint": "K_LSHIFT",
+      "tackle": "K_f",
+      "pass_short": "K_x",
+      "pass_long": "K_c",
+      "pass_through": "K_v"
+    },
+    "player2": {
+      "up": "K_UP",
+      "down": "K_DOWN",
+      "left": "K_LEFT",
+      "right": "K_RIGHT",
+      "kick": "K_RETURN",
+      "sprint": "K_RSHIFT",
+      "tackle": "K_RCTRL",
+      "pass_short": "K_KP0",
+      "pass_long": "K_KP_PERIOD",
+      "pass_through": "K_KP_ENTER"
+    }
+  },
+  "colors": {
+    "white": "#F5F5FA",
+    "gray": "#808080",
+    "black": "#0F0F14",
+    "field_dark": "#1C7339",
+    "field_light": "#238242",
+    "goal_line": "#DCDCE6",
+    "blue_team": "#2980B9",
+    "red_team": "#E74C3C",
+    "yellow_neon": "#F1C40F",
+    "orange_neon": "#E67E22",
+    "purple_neon": "#9B59B6",
+    "green_neon": "#2ECC71",
+    "silver_team": "#95A5A6",
+    "gold_team": "#FFD700",
+    "chelsea_blue": "#034694",
+    "manchester_red": "#DA291C",
+    "liverpool_red": "#C8102E",
+    "arsenal_red": "#EF0107",
+    "mancity_sky": "#9CC5EB",
+    "tottenham_white": "#FFFFFF",
+    "barcelona_blue_garnet": "#004E98",
+    "real_madrid_white": "#FFFFFF",
+    "atletico_red_white": "#DC124F",
+    "juventus_black_white": "#000000",
+    "milan_red_black": "#FF0000",
+    "inter_black_blue": "#000000",
+    "bayern_red": "#DC052D",
+    "dortmund_yellow": "#FFDD00",
+    "psg_blue_red": "#0039A6",
+    "japan_blue": "#0047AB"
+  },
+  "colors_list": [
+    "blue_team",
+    "red_team",
+    "yellow_neon",
+    "orange_neon",
+    "white",
+    "purple_neon",
+    "chelsea_blue",
+    "manchester_red",
+    "liverpool_red",
+    "arsenal_red",
+    "mancity_sky",
+    "barcelona_blue_garnet",
+    "real_madrid_white",
+    "atletico_red_white",
+    "juventus_black_white",
+    "milan_red_black",
+    "bayern_red",
+    "dortmund_yellow",
+    "psg_blue_red",
+    "japan_blue"
+  ],
+  "difficulty": {
+    "easy": {
+      "speed_mult": 0.6,
+      "reaction_time": 12,
+      "prediction_factor": 0.3,
+      "tackle_range": 50,
+      "tackle_cooldown_mult": 1.5,
+      "shoot_power": 0.5,
+      "position_error": 40,
+      "sprint_threshold": 120
+    },
+    "normal": {
+      "speed_mult": 0.85,
+      "reaction_time": 6,
+      "prediction_factor": 0.6,
+      "tackle_range": 75,
+      "tackle_cooldown_mult": 1.0,
+      "shoot_power": 0.75,
+      "position_error": 15,
+      "sprint_threshold": 90
+    },
+    "hard": {
+      "speed_mult": 1.0,
+      "reaction_time": 3,
+      "prediction_factor": 1.0,
+      "tackle_range": 100,
+      "tackle_cooldown_mult": 0.7,
+      "shoot_power": 0.95,
+      "position_error": 5,
+      "sprint_threshold": 60
+    }
+  },
+  "difficulty_names": {
+    "easy": "简单",
+    "normal": "普通",
+    "hard": "困难"
+  },
+  "passing": {
+    "short_power": 5,
+    "long_power": 12,
+    "through_power": 9
+  },
+  "powerups": {
+    "spawn_interval": 420,
+    "max_on_field": 3,
+    "lifetime": 600,
+    "size": 14,
+    "glow": 22,
+    "types": {
+      "super_shot": {
+        "name": "超级射门",
+        "icon": "🔥",
+        "color": "#FF6400",
+        "glow_color": "#FF9632",
+        "duration": 480,
+        "description": "下一次射门力量翻倍！"
+      },
+      "freeze": {
+        "name": "冰冻",
+        "icon": "❄️",
+        "color": "#64C8FF",
+        "glow_color": "#B4E6FF",
+        "duration": 180,
+        "description": "冻结对手3秒！"
+      },
+      "giant_keeper": {
+        "name": "巨大化",
+        "icon": "🧤",
+        "color": "#FFD700",
+        "glow_color": "#FFF096",
+        "duration": 360,
+        "description": "你的守门员扑救范围翻倍！"
+      },
+      "magnet": {
+        "name": "磁铁脚",
+        "icon": "🧲",
+        "color": "#C832FF",
+        "glow_color": "#DC78FF",
+        "duration": 300,
+        "description": "球自动吸附到你脚下！"
+      },
+      "speed_boost": {
+        "name": "加速",
+        "icon": "⚡",
+        "color": "#32FF64",
+        "glow_color": "#82FFA0",
+        "duration": 300,
+        "description": "移动速度提升60%！"
+      },
+      "invisible": {
+        "name": "隐身球",
+        "icon": "👻",
+        "color": "#B4B4C8",
+        "glow_color": "#D2D2E6",
+        "duration": 240,
+        "description": "球变为半透明，对手难以判断！"
+      }
+    }
+  },
+  "training": {
+    "modes": {
+      "shooting": {
+        "name": "🎯 射门练习",
+        "desc": "提升你的射门精度",
+        "goal": "60秒进10球",
+        "unlock": "精准射门"
+      },
+      "dribbling": {
+        "name": "⚡ 盘带训练",
+        "desc": "练习带球过人技巧",
+        "goal": "45秒内到达终点5次",
+        "unlock": "盘带大师"
+      },
+      "defense": {
+        "name": "🛡️ 防守训练",
+        "desc": "守门员扑救练习",
+        "goal": "60秒扑救10次",
+        "unlock": "铁壁防守"
+      },
+      "penalty": {
+        "name": "⚽ 点球大战",
+        "desc": "1v1点球对决",
+        "goal": "赢得5轮点球大战",
+        "unlock": "点球大师"
+      }
+    },
+    "thresholds": {
+      "shooting": 10,
+      "dribbling": 5,
+      "defense": 10,
+      "penalty": 3
+    }
+  },
+  "player_attributes": {
+    "default": {
+      "speed": 80,
+      "shoot": 70,
+      "pass": 70,
+      "dribble": 70,
+      "stamina": 80,
+      "defense": 60
+    },
+    "player1": {
+      "speed": 85,
+      "shoot": 75,
+      "pass": 70,
+      "dribble": 78,
+      "stamina": 82,
+      "defense": 60
+    },
+    "player2": {
+      "speed": 82,
+      "shoot": 78,
+      "pass": 72,
+      "dribble": 75,
+      "stamina": 80,
+      "defense": 62
+    },
+    "golden_goal": {
+      "speed": 85,
+      "shoot": 80,
+      "pass": 70,
+      "dribble": 80,
+      "stamina": 90,
+      "defense": 60
+    }
+  },
+  "ui": {
+    "fonts": {
+      "title": {
+        "family": "microsoftyahei",
+        "size": 45,
+        "bold": true
+      },
+      "large": {
+        "family": "microsoftyahei",
+        "size": 36,
+        "bold": true
+      },
+      "medium": {
+        "family": "microsoftyahei",
+        "size": 24,
+        "bold": true
+      },
+      "small": {
+        "family": "microsoftyahei",
+        "size": 18,
+        "bold": true
+      },
+      "hud_name": {
+        "family": "microsoftyahei",
+        "size": 22,
+        "bold": true
+      },
+      "hud_time": {
+        "family": "microsoftyahei",
+        "size": 16,
+        "bold": false
+      },
+      "bar_label": {
+        "family": "microsoftyahei",
+        "size": 11,
+        "bold": true
+      },
+      "score": {
+        "family": "Impact",
+        "size": 32,
+        "bold": false
+      },
+      "score_large": {
+        "family": "Impact",
+        "size": 48,
+        "bold": false
+      },
+      "score_stats": {
+        "family": "Impact",
+        "size": 52,
+        "bold": false
+      },
+      "goal_glow": {
+        "family": "impact",
+        "size": 90,
+        "bold": false
+      },
+      "goal_flash": {
+        "family": "impact",
+        "size": 60,
+        "bold": false
+      },
+      "highlight": {
+        "family": "impact",
+        "size": 100,
+        "bold": false
+      },
+      "logo": {
+        "family": "Arial",
+        "size": 20,
+        "bold": true
+      }
+    }
+  },
+  "teams": [
+    {
+      "name": "切尔西",
+      "short": "CHE",
+      "color": "chelsea_blue",
+      "logo": "chelsea",
+      "league": "英超"
+    },
+    {
+      "name": "曼联",
+      "short": "MUN",
+      "color": "manchester_red",
+      "logo": "manutd",
+      "league": "英超"
+    },
+    {
+      "name": "利物浦",
+      "short": "LIV",
+      "color": "liverpool_red",
+      "logo": "liverpool",
+      "league": "英超"
+    },
+    {
+      "name": "阿森纳",
+      "short": "ARS",
+      "color": "arsenal_red",
+      "logo": "arsenal",
+      "league": "英超"
+    },
+    {
+      "name": "曼城",
+      "short": "MCI",
+      "color": "mancity_sky",
+      "logo": "mancity",
+      "league": "英超"
+    },
+    {
+      "name": "巴塞罗那",
+      "short": "BAR",
+      "color": "barcelona_blue_garnet",
+      "logo": "barcelona",
+      "league": "西甲"
+    },
+    {
+      "name": "皇家马德里",
+      "short": "RMA",
+      "color": "real_madrid_white",
+      "logo": "realmadrid",
+      "league": "西甲"
+    },
+    {
+      "name": "马德里竞技",
+      "short": "ATM",
+      "color": "atletico_red_white",
+      "logo": "atletico",
+      "league": "西甲"
+    },
+    {
+      "name": "尤文图斯",
+      "short": "JUV",
+      "color": "juventus_black_white",
+      "logo": "juventus",
+      "league": "意甲"
+    },
+    {
+      "name": "AC米兰",
+      "short": "ACM",
+      "color": "milan_red_black",
+      "logo": "acmilan",
+      "league": "意甲"
+    },
+    {
+      "name": "国际米兰",
+      "short": "INT",
+      "color": "inter_black_blue",
+      "logo": "inter",
+      "league": "意甲"
+    },
+    {
+      "name": "拜仁慕尼黑",
+      "short": "FCB",
+      "color": "bayern_red",
+      "logo": "bayern",
+      "league": "德甲"
+    },
+    {
+      "name": "多特蒙德",
+      "short": "BVB",
+      "color": "dortmund_yellow",
+      "logo": "dortmund",
+      "league": "德甲"
+    },
+    {
+      "name": "巴黎圣日耳曼",
+      "short": "PSG",
+      "color": "psg_blue_red",
+      "logo": "psg",
+      "league": "法甲"
+    }
+  ],
+  "strings": {
+    "game_title": "⚽ 绿茵豪门：超级联赛 Pro",
+    "subtitle": "FOOTBALL SUPER LEAGUE PRO",
+    "version": "© 2024 Football Super League | v3.0",
+    "copyright": "© 2024 Football Super League"
+  },
+  "sound": {
+    "enabled": true,
+    "master_volume": 0.6071428571428571,
+    "sfx_volume": 0.4392857142857143,
+    "bgm_volume": 0.6071428571428571
+  },
+  "weather": {
+    "enabled": true,
+    "default_type": "random",
+    "rain_particle_limit": 150,
+    "snow_particle_limit": 100
+  },
+  "field_theme": {
+    "enabled": true,
+    "current": "classic"
+  },
+  "replay": {
+    "enabled": true,
+    "buffer_frames": 120,
+    "duration_seconds": 3.0
+  }
+}
