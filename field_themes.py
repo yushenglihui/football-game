@@ -189,12 +189,12 @@ def draw_wall_visuals(screen, theme):
     bottom_wall.fill(wall_color)
     screen.blit(bottom_wall, (FIELD_LEFT, FIELD_BOTTOM))
 
-    # 墙面纹理线
+    # 墙面纹理线（使用不带 alpha 的颜色避免 RGBA 直接绘制到普通屏幕）
     for i in range(0, FIELD_WIDTH, 40):
-        pygame.draw.line(screen, (140, 120, 80, 40),
+        pygame.draw.line(screen, (140, 120, 80),
                         (FIELD_LEFT + i, FIELD_TOP - wall_thickness),
                         (FIELD_LEFT + i, FIELD_TOP + 5), 1)
-        pygame.draw.line(screen, (140, 120, 80, 40),
+        pygame.draw.line(screen, (140, 120, 80),
                         (FIELD_LEFT + i, FIELD_BOTTOM),
                         (FIELD_LEFT + i, FIELD_BOTTOM + wall_thickness), 1)
 
@@ -212,15 +212,24 @@ def draw_chain_link_goal(screen, side, theme, goal_net_shake=0):
     y_end = GOAL_BOTTOM - 5
     metal_color = (140, 145, 155, 180)
 
+    # 使用临时 SRCALPHA Surface 避免 RGBA 直接绘制到普通屏幕
+    net_w = int(abs(end_x - start_x)) + 20
+    net_h = int(y_end - y_start) + 20
+    net_surf = pygame.Surface((net_w, net_h), pygame.SRCALPHA)
+    offset_x = int(min(start_x, end_x)) - 10
+    offset_y = int(y_start) - 10
+
     # 铁丝网交叉图案
     spacing = 10
     for x in range(int(start_x), int(end_x), spacing):
         shake = goal_net_shake * math.sin(x * 0.5) * 2 if goal_net_shake else 0
         for y in range(int(y_start), int(y_end), spacing):
             # X 形交叉线
-            pygame.draw.line(screen, metal_color,
-                           (x - spacing // 2 + shake, y - spacing // 2),
-                           (x + spacing // 2 + shake, y + spacing // 2), 1)
-            pygame.draw.line(screen, metal_color,
-                           (x - spacing // 2 + shake, y + spacing // 2),
-                           (x + spacing // 2 + shake, y - spacing // 2), 1)
+            pygame.draw.line(net_surf, metal_color,
+                           (x - offset_x - spacing // 2 + shake, y - offset_y - spacing // 2),
+                           (x - offset_x + spacing // 2 + shake, y - offset_y + spacing // 2), 1)
+            pygame.draw.line(net_surf, metal_color,
+                           (x - offset_x - spacing // 2 + shake, y - offset_y + spacing // 2),
+                           (x - offset_x + spacing // 2 + shake, y - offset_y - spacing // 2), 1)
+
+    screen.blit(net_surf, (offset_x, offset_y))

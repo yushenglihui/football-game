@@ -2,6 +2,7 @@
 import pygame
 from states.base import GameState
 from ui import draw_training_menu
+from sound_manager import SoundManager
 
 
 class TrainingMenuState(GameState):
@@ -11,19 +12,25 @@ class TrainingMenuState(GameState):
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             mp = event.pos
             tm = self.game.training_manager
+            sm = SoundManager.get_instance()
             if self.game.btn_shooting.collidepoint(mp):
+                sm.play("menu_click")
                 tm.start_training('shooting')
                 return "TRAINING"
             elif self.game.btn_dribbling.collidepoint(mp):
+                sm.play("menu_click")
                 tm.start_training('dribbling')
                 return "TRAINING"
             elif self.game.btn_defense.collidepoint(mp):
+                sm.play("menu_click")
                 tm.start_training('defense')
                 return "TRAINING"
             elif self.game.btn_penalty.collidepoint(mp):
+                sm.play("menu_click")
                 tm.start_training('penalty')
                 return "TRAINING"
             elif self.game.btn_back_training.collidepoint(mp):
+                sm.play("menu_click")
                 return "MENU"
         return None
 

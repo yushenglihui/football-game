@@ -8,7 +8,8 @@ import pygame
 from config_manager import ConfigManager
 
 # ==================== 初始化 ====================
-# 仅在 pygame 尚未初始化时初始化（避免被 import 时的副作用）
+# 安全网：仅当 main.py 未预先调用 pygame.init() 时执行初始化
+# 正常流程中 main.py 会在导入 constants 之前初始化 pygame
 if not pygame.get_init():
     pygame.init()
 
@@ -81,15 +82,29 @@ SPRINT_MULTIPLIER = 1.6
 PLAYER_SIZE = 22
 BALL_SIZE = 11
 BALL_FRICTION = 0.985
-BALL_MAX_SPEED = 18
-MIN_SHOOT_POWER = 6
-MAX_SHOOT_POWER = 16
+BALL_MAX_SPEED = 20
+MIN_SHOOT_POWER = 7
+MAX_SHOOT_POWER = 18
 SPIN_FACTOR = 0.08       # 马格努斯效应系数：每帧曲线力强度
 SPIN_MAX = 0.8           # 射门时可施加的最大旋转量
 SPIN_DECAY = 0.995       # 旋转衰减系数（每帧）
 DRIBBLE_DIST = PLAYER_SIZE + BALL_SIZE + 1
 
-# === 传球参数（从 config 加载） ===
+# === 球员/游戏机制常量 ===
+SHOOT_CHARGE_RATE = 180.0      # 射门蓄力速率（单位/秒）
+STUN_ROTATION_SPEED = 15.0     # 眩晕时旋转速度（弧度/秒）
+TACKLE_STUN_DURATION = 48      # 被铲球后眩晕帧数
+BOUNCE_PROBABILITY_MULT = 1.2  # 球反弹概率系数（× last_shot_power）
+DEFLECTION_SPEED_REDUCTION = 0.8  # 反弹后速度衰减系数
+
+# === 训练模式常量 ===
+PENALTY_MIN_POWER = 9
+PENALTY_MAX_POWER = 13
+SHOOTING_TRAINING_TIME = 60    # 射门训练时长（秒）
+DRIBBLING_TRAINING_TIME = 45   # 盘带训练时长（秒）
+DEFENSE_TRAINING_TIME = 60     # 防守训练时长（秒）
+
+# === 传递参数（从 config 加载） ===
 SHORT_PASS_POWER = _config.get("passing.short_power", 5)
 LONG_PASS_POWER = _config.get("passing.long_power", 12)
 THROUGH_PASS_POWER = _config.get("passing.through_power", 9)

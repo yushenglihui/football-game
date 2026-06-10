@@ -29,6 +29,13 @@ def _register_states():
     from states.help_state import HelpState
     from states.theme_select_state import ThemeSelectState
     from states.settings_state import SettingsState
+    from states.tutorial_state import TutorialState
+    from states.time_challenge_state import TimeChallengeState
+    from states.tournament_state import TournamentState
+    from states.tournament_match_end_state import TournamentMatchEndState
+    from states.tournament_award_state import TournamentAwardState
+    from states.save_load_state import SaveLoadState
+    from states.paused_personality_state import PausedPersonalityState
 
     STATE_MAP.update({
         "MENU": MenuState,
@@ -46,6 +53,13 @@ def _register_states():
         "TRAINING": TrainingState,
         "HELP": HelpState,
         "SETTINGS": SettingsState,
+        "TUTORIAL": TutorialState,
+        "TIME_CHALLENGE": TimeChallengeState,
+        "TOURNAMENT": TournamentState,
+        "TOURNAMENT_MATCH_END": TournamentMatchEndState,
+        "TOURNAMENT_AWARD": TournamentAwardState,
+        "SAVE_LOAD": SaveLoadState,
+        "PAUSED_PERSONALITY": PausedPersonalityState,
     })
 
 

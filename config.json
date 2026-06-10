@@ -308,17 +308,17 @@
         "bold": false
       },
       "goal_glow": {
-        "family": "impact",
+        "family": "Impact",
         "size": 90,
         "bold": false
       },
       "goal_flash": {
-        "family": "impact",
+        "family": "Impact",
         "size": 60,
         "bold": false
       },
       "highlight": {
-        "family": "impact",
+        "family": "Impact",
         "size": 100,
         "bold": false
       },
@@ -335,98 +335,112 @@
       "short": "CHE",
       "color": "chelsea_blue",
       "logo": "chelsea",
-      "league": "英超"
+      "league": "英超",
+      "attributes": {"speed": 76, "shoot": 74, "pass": 78, "dribble": 75, "stamina": 84, "defense": 88}
     },
     {
       "name": "曼联",
       "short": "MUN",
       "color": "manchester_red",
       "logo": "manutd",
-      "league": "英超"
+      "league": "英超",
+      "attributes": {"speed": 80, "shoot": 78, "pass": 77, "dribble": 78, "stamina": 82, "defense": 78}
     },
     {
       "name": "利物浦",
       "short": "LIV",
       "color": "liverpool_red",
       "logo": "liverpool",
-      "league": "英超"
+      "league": "英超",
+      "attributes": {"speed": 88, "shoot": 80, "pass": 76, "dribble": 78, "stamina": 90, "defense": 82}
     },
     {
       "name": "阿森纳",
       "short": "ARS",
       "color": "arsenal_red",
       "logo": "arsenal",
-      "league": "英超"
+      "league": "英超",
+      "attributes": {"speed": 82, "shoot": 79, "pass": 86, "dribble": 84, "stamina": 80, "defense": 75}
     },
     {
       "name": "曼城",
       "short": "MCI",
       "color": "mancity_sky",
       "logo": "mancity",
-      "league": "英超"
+      "league": "英超",
+      "attributes": {"speed": 80, "shoot": 80, "pass": 92, "dribble": 88, "stamina": 82, "defense": 76}
     },
     {
       "name": "巴塞罗那",
       "short": "BAR",
       "color": "barcelona_blue_garnet",
       "logo": "barcelona",
-      "league": "西甲"
+      "league": "西甲",
+      "attributes": {"speed": 78, "shoot": 76, "pass": 90, "dribble": 90, "stamina": 80, "defense": 74}
     },
     {
       "name": "皇家马德里",
       "short": "RMA",
       "color": "real_madrid_white",
       "logo": "realmadrid",
-      "league": "西甲"
+      "league": "西甲",
+      "attributes": {"speed": 84, "shoot": 84, "pass": 82, "dribble": 82, "stamina": 84, "defense": 78}
     },
     {
       "name": "马德里竞技",
       "short": "ATM",
       "color": "atletico_red_white",
       "logo": "atletico",
-      "league": "西甲"
+      "league": "西甲",
+      "attributes": {"speed": 78, "shoot": 76, "pass": 74, "dribble": 74, "stamina": 86, "defense": 90}
     },
     {
       "name": "尤文图斯",
       "short": "JUV",
       "color": "juventus_black_white",
       "logo": "juventus",
-      "league": "意甲"
+      "league": "意甲",
+      "attributes": {"speed": 76, "shoot": 76, "pass": 78, "dribble": 76, "stamina": 82, "defense": 86}
     },
     {
       "name": "AC米兰",
       "short": "ACM",
       "color": "milan_red_black",
       "logo": "acmilan",
-      "league": "意甲"
+      "league": "意甲",
+      "attributes": {"speed": 82, "shoot": 82, "pass": 78, "dribble": 80, "stamina": 80, "defense": 76}
     },
     {
       "name": "国际米兰",
       "short": "INT",
       "color": "inter_black_blue",
       "logo": "inter",
-      "league": "意甲"
+      "league": "意甲",
+      "attributes": {"speed": 80, "shoot": 78, "pass": 80, "dribble": 78, "stamina": 84, "defense": 82}
     },
     {
       "name": "拜仁慕尼黑",
       "short": "FCB",
       "color": "bayern_red",
       "logo": "bayern",
-      "league": "德甲"
+      "league": "德甲",
+      "attributes": {"speed": 82, "shoot": 84, "pass": 84, "dribble": 82, "stamina": 86, "defense": 82}
     },
     {
       "name": "多特蒙德",
       "short": "BVB",
       "color": "dortmund_yellow",
       "logo": "dortmund",
-      "league": "德甲"
+      "league": "德甲",
+      "attributes": {"speed": 88, "shoot": 80, "pass": 76, "dribble": 80, "stamina": 84, "defense": 74}
     },
     {
       "name": "巴黎圣日耳曼",
       "short": "PSG",
       "color": "psg_blue_red",
       "logo": "psg",
-      "league": "法甲"
+      "league": "法甲",
+      "attributes": {"speed": 84, "shoot": 88, "pass": 80, "dribble": 84, "stamina": 78, "defense": 72}
     }
   ],
   "strings": {

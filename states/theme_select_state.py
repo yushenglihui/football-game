@@ -5,6 +5,7 @@ from constants import GOLD_TEAM, WHITE, SILVER_TEAM, CENTER_X, SCREEN_WIDTH, SCR
 from ui import create_gradient_surface
 from field_themes import get_theme, THEMES
 from weather import WeatherType
+from sound_manager import SoundManager
 
 
 class ThemeSelectState(GameState):
@@ -54,10 +55,12 @@ class ThemeSelectState(GameState):
         g = self.game
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             mp = event.pos
+            sm = SoundManager.get_instance()
 
             # 主题选择
             for rect, tkey in self._theme_rects:
                 if rect.collidepoint(mp):
+                    sm.play("menu_click")
                     g.field_theme_key = tkey
                     g.field_theme = None  # 强制重载
                     return None
@@ -65,16 +68,19 @@ class ThemeSelectState(GameState):
             # 天气选择
             for rect, wtype, _ in self._weather_rects:
                 if rect.collidepoint(mp):
+                    sm.play("menu_click")
                     g.weather_selection = wtype
                     return None
 
             # 导航
             if self._btn_back.collidepoint(mp):
+                sm.play("menu_click")
                 if g.two_player:
                     return "MODE_SELECT"
                 else:
                     return "DIFFICULTY_SELECT"
             elif self._btn_start.collidepoint(mp):
+                sm.play("menu_click")
                 g.reset_game()
                 return "PLAYING"
 
@@ -207,21 +213,21 @@ class ThemeSelectState(GameState):
         if wt == WeatherType.RAINY:
             overlay = pygame.Surface((fw, fh), pygame.SRCALPHA)
             overlay.fill((20, 25, 60, 50))
-            screen.blit(overlay, (fx, fy))
-            # 雨线 — 位置基于索引哈希，每帧一致
+            # 雨线 — 位置基于索引哈希，每帧一致，绘制到 SRCALPHA Surface 上
             for i in range(8):
-                rx = fx + 10 + ((i * 47 + 13) % (fw - 20))
-                ry = fy + 5 + ((i * 31 + 7) % (fh - 25))
-                pygame.draw.line(screen, (120, 160, 220, 100), (rx, ry), (rx - 1, ry + 12), 2)
+                rx = 10 + ((i * 47 + 13) % (fw - 20))
+                ry = 5 + ((i * 31 + 7) % (fh - 25))
+                pygame.draw.line(overlay, (120, 160, 220, 100), (rx, ry), (rx - 1, ry + 12), 2)
+            screen.blit(overlay, (fx, fy))
         elif wt == WeatherType.SNOWY:
             overlay = pygame.Surface((fw, fh), pygame.SRCALPHA)
             overlay.fill((200, 210, 230, 25))
-            screen.blit(overlay, (fx, fy))
-            # 雪花 — 位置基于索引哈希，每帧一致
+            # 雪花 — 位置基于索引哈希，每帧一致，绘制到 SRCALPHA Surface 上
             for i in range(10):
-                sx = fx + 8 + ((i * 53 + 19) % (fw - 16))
-                sy = fy + 8 + ((i * 37 + 11) % (fh - 16))
-                pygame.draw.circle(screen, (255, 255, 255, 120), (sx, sy), 3)
+                sx = 8 + ((i * 53 + 19) % (fw - 16))
+                sy = 8 + ((i * 37 + 11) % (fh - 16))
+                pygame.draw.circle(overlay, (255, 255, 255, 120), (sx, sy), 3)
+            screen.blit(overlay, (fx, fy))
 
     def _draw_physics_info(self, screen, font_s, font_m):
         """物理属性信息面板"""

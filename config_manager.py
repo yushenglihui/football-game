@@ -29,6 +29,8 @@ class ConfigManager:
     def __init__(self, config_path="config.json"):
         self._config_path = config_path
         self._data = {}
+        self._dirty = False       # 延迟写入标记
+        self._save_timer = 0.0    # 延迟写入计时器（秒）
         self._load()
 
     @classmethod
@@ -44,25 +46,52 @@ class ConfigManager:
     #  加载与持久化
     # ============================================================
 
+    @staticmethod
+    def _get_user_config_dir():
+        """获取用户配置目录（跨平台）"""
+        app_name = "FootballGame"
+        if sys.platform == 'win32':
+            base = os.environ.get('APPDATA', os.path.expanduser('~'))
+            return os.path.join(base, app_name)
+        elif sys.platform == 'darwin':
+            return os.path.join(os.path.expanduser('~'), 'Library', 'Application Support', app_name)
+        else:
+            # Linux / other
+            xdg = os.environ.get('XDG_CONFIG_HOME', os.path.join(os.path.expanduser('~'), '.config'))
+            return os.path.join(xdg, app_name)
+
+    @staticmethod
+    def _ensure_dir(path):
+        """确保目录存在"""
+        try:
+            os.makedirs(path, exist_ok=True)
+        except OSError:
+            pass  # 目录创建失败则在 save 时再处理
+
     def _load(self):
         """加载 config.json，文件不存在时从内置默认值生成"""
         search_paths = []
 
-        # PyInstaller EXE 模式：优先加载 EXE 同目录的 config.json（用户配置）
+        # 用户配置目录（优先 — 可读写）
+        user_config_dir = self._get_user_config_dir()
+        user_config_path = os.path.join(user_config_dir, self._config_path)
+        search_paths.append(user_config_path)
+
+        # PyInstaller EXE 模式：其次查 EXE 同目录的 config.json（旧版迁移）
         if getattr(sys, 'frozen', False):
             exe_dir = os.path.dirname(sys.executable)
             search_paths.append(os.path.join(exe_dir, self._config_path))
-            # 其次查 _MEIPASS 中的默认 config.json
+            # 再查 _MEIPASS 中的默认 config.json
             if hasattr(sys, '_MEIPASS'):
                 search_paths.append(os.path.join(sys._MEIPASS, self._config_path))
         else:
-            # 开发模式：相对于当前工作目录
-            search_paths.append(self._config_path)
+            # 开发模式：相对于当前工作目录 / 模块目录
             try:
                 base_dir = os.path.dirname(__file__)
                 search_paths.append(os.path.join(base_dir, self._config_path))
             except (NameError, TypeError):
                 pass
+            search_paths.append(self._config_path)
 
         loaded = False
         for path in search_paths:
@@ -70,13 +99,18 @@ class ConfigManager:
                 with open(path, "r", encoding="utf-8") as f:
                     self._data = json.load(f)
                 loaded = True
+                # 记住实际加载路径，后续保存时优先使用用户配置目录
+                self._loaded_from = path
                 break
             except (FileNotFoundError, json.JSONDecodeError):
                 continue
 
         if not loaded:
             self._data = self._get_defaults()
-            self.save()
+            self._loaded_from = user_config_path
+        else:
+            # 如果是从旧位置加载的，下次保存时迁移到用户配置目录
+            self._loaded_from = user_config_path
 
     def _get_defaults(self):
         """内置默认配置（与 config.json 结构一致，作为后备）"""
@@ -131,33 +165,94 @@ class ConfigManager:
             "difficulty_names": {"easy": "简单", "normal": "普通", "hard": "困难"},
             "passing": {"short_power": 5, "long_power": 12, "through_power": 9},
             "powerups": {"spawn_interval": 420, "max_on_field": 3, "lifetime": 600,
-                         "size": 14, "glow": 22},
+                         "size": 14, "glow": 22,
+                         "types": {
+                             "super_shot": {"name": "超级射门", "icon": "🔥", "color": "#FF6400",
+                                            "glow_color": "#FF9632", "duration": 480,
+                                            "description": "下一次射门力量翻倍！"},
+                             "freeze": {"name": "冰冻", "icon": "❄️", "color": "#64C8FF",
+                                        "glow_color": "#B4E6FF", "duration": 180,
+                                        "description": "冻结对手3秒！"},
+                             "giant_keeper": {"name": "巨大化", "icon": "🧤", "color": "#FFD700",
+                                              "glow_color": "#FFF096", "duration": 360,
+                                              "description": "你的守门员扑救范围翻倍！"},
+                             "magnet": {"name": "磁铁脚", "icon": "🧲", "color": "#C832FF",
+                                        "glow_color": "#DC78FF", "duration": 300,
+                                        "description": "球自动吸附到你脚下！"},
+                             "speed_boost": {"name": "加速", "icon": "⚡", "color": "#32FF64",
+                                             "glow_color": "#82FFA0", "duration": 300,
+                                             "description": "移动速度提升60%！"},
+                             "invisible": {"name": "隐身球", "icon": "👻", "color": "#B4B4C8",
+                                           "glow_color": "#D2D2E6", "duration": 240,
+                                           "description": "球变为半透明，对手难以判断！"},
+                         }},
             "training": {"modes": {}, "thresholds": {"shooting": 10, "dribbling": 5, "defense": 10, "penalty": 3}},
             "player_attributes": {
                 "default": {"speed": 80, "shoot": 70, "pass": 70, "dribble": 70, "stamina": 80, "defense": 60},
             },
             "ui": {"fonts": {}},
-            "teams": [],
-            "strings": {"game_title": "Football Game", "version": "v3.0"}
+            "teams": [
+                {"name": "蓝队", "short": "BLU", "color": "blue_team", "logo": "default_blue", "league": "默认",
+                 "attributes": {"speed": 80, "shoot": 70, "pass": 70, "dribble": 70, "stamina": 80, "defense": 60}},
+                {"name": "红队", "short": "RED", "color": "red_team", "logo": "default_red", "league": "默认",
+                 "attributes": {"speed": 78, "shoot": 72, "pass": 68, "dribble": 70, "stamina": 78, "defense": 62}},
+                {"name": "黄队", "short": "YLW", "color": "yellow_neon", "logo": "default_yellow", "league": "默认",
+                 "attributes": {"speed": 85, "shoot": 68, "pass": 65, "dribble": 72, "stamina": 75, "defense": 55}},
+                {"name": "绿队", "short": "GRN", "color": "green_neon", "logo": "default_green", "league": "默认",
+                 "attributes": {"speed": 75, "shoot": 65, "pass": 72, "dribble": 68, "stamina": 82, "defense": 65}},
+            ],
+            "strings": {"game_title": "Football Game", "version": "v3.0"},
+            "player_preferences": {
+                "last_team_left_idx": None,
+                "last_team_right_idx": None,
+                "difficulty": "normal",
+                "personality": "balanced",
+                "two_player": False,
+            },
+            "user_stats": {
+                "total_matches": 0,
+                "total_wins": 0,
+                "total_losses": 0,
+                "total_draws": 0,
+                "total_goals": 0,
+                "goals_conceded": 0,
+            }
         }
 
     def save(self):
-        """持久化当前配置到 config.json（EXE 模式写入 EXE 同目录，持久保留）"""
-        if getattr(sys, 'frozen', False):
-            # EXE 模式：写入 EXE 所在目录（用户可修改，重启保留）
-            path = os.path.join(os.path.dirname(sys.executable), self._config_path)
-        else:
-            # 开发模式：写入模块同目录
-            try:
-                base_dir = os.path.dirname(__file__)
-                path = os.path.join(base_dir, self._config_path)
-            except (NameError, TypeError):
-                path = self._config_path
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(self._data, f, indent=2, ensure_ascii=False)
+        """持久化当前配置到用户配置目录（跨平台，无需管理员权限）"""
+        path = getattr(self, '_loaded_from', None)
+        if path is None:
+            path = os.path.join(self._get_user_config_dir(), self._config_path)
+        try:
+            self._ensure_dir(os.path.dirname(path))
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(self._data, f, indent=2, ensure_ascii=False)
+            self._dirty = False
+        except (OSError, PermissionError):
+            # 无法写入配置文件（例如磁盘满或权限问题），静默忽略
+            # 游戏仍可正常运行，只是设置不会被持久化
+            self._dirty = False
+
+    def update(self, dt):
+        """每帧调用：dirty 状态下延迟 1.5 秒后自动保存"""
+        if not self._dirty:
+            return
+        self._save_timer -= dt
+        if self._save_timer <= 0:
+            self.save()
+
+    def flush(self):
+        """立即保存（退出前调用）"""
+        if self._dirty:
+            self.save()
 
     def set(self, key, value):
-        """通过点号路径设置配置值并持久化 (如 'sound.bgm_volume')"""
+        """通过点号路径设置配置值并标记待持久化 (如 'sound.bgm_volume')
+
+        使用延迟写入策略：标记 dirty 并在 1.5 秒无操作后自动保存，
+        避免滑块拖拽等高频操作产生大量磁盘写入。
+        """
         keys = key.split(".")
         node = self._data
         for k in keys[:-1]:
@@ -165,7 +260,8 @@ class ConfigManager:
                 node[k] = {}
             node = node[k]
         node[keys[-1]] = value
-        self.save()
+        self._dirty = True
+        self._save_timer = 1.5  # 重置延迟计时器
 
     # ============================================================
     #  通用访问
@@ -274,8 +370,13 @@ class ConfigManager:
     # ============================================================
 
     def get_powerup_properties(self):
-        """获取道具属性（颜色从 hex 转换）"""
+        """获取道具属性（颜色从 hex 转换）
+
+        优先从 config.json 加载，缺失时回退到 powerup.py 中硬编码的默认值。
+        """
         types = self.get("powerups.types", {})
+        if not types:
+            return {}  # 调用方应使用自己的回退逻辑
         result = {}
         for key, props in types.items():
             p = dict(props)
@@ -287,6 +388,9 @@ class ConfigManager:
     @staticmethod
     def _hex_to_rgb(hex_str):
         hex_str = hex_str.lstrip('#')
+        # 支持 3 字符简写 (#RGB → #RRGGBB)
+        if len(hex_str) == 3:
+            hex_str = ''.join(c * 2 for c in hex_str)
         return tuple(int(hex_str[i:i + 2], 16) for i in (0, 2, 4))
 
     # ============================================================

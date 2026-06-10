@@ -2,6 +2,7 @@
 import pygame
 from states.base import GameState
 from ui import draw_help
+from sound_manager import SoundManager
 
 
 class HelpState(GameState):
@@ -10,6 +11,7 @@ class HelpState(GameState):
             return "MENU"
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             if self.game.btn_back_h.collidepoint(event.pos):
+                SoundManager.get_instance().play("menu_click")
                 return "MENU"
         return None
 

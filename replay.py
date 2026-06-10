@@ -71,8 +71,8 @@ class ReplaySystem:
     def update(self, dt):
         """更新回放状态 — 返回 "DONE" 或 None"""
         if self._pending_start:
-            self._wait_frames += 1
-            # 等慢动作 (60帧) + 庆祝 (100帧) ≈ 160帧后开始回放
+            self._wait_frames += dt * 60
+            # 等慢动作 (~1s) + 庆祝 (~1.7s) ≈ 2.7s 后开始回放
             if self._wait_frames >= 160:
                 self.start_replay()
             return None
@@ -80,7 +80,7 @@ class ReplaySystem:
         if not self.is_replaying:
             return None
 
-        self.replay_timer -= 1
+        self.replay_timer -= dt * 60
         self._frame_since_playback += dt
 
         # 每 1/PLAYBACK_FPS 秒前进一帧
@@ -105,18 +105,24 @@ class ReplaySystem:
 
     def get_current_frame(self):
         """获取当前回放帧"""
-        if self.replay_index >= len(self.buffer):
-            self.replay_index = len(self.buffer) - 1
+        buf_len = len(self.buffer)
+        if self.replay_index >= buf_len:
+            self.replay_index = buf_len - 1
         if self.replay_index < 0:
             self.replay_index = 0
-        return list(self.buffer)[self.replay_index]
+        # deque 支持直接索引，无需转 list
+        try:
+            return self.buffer[self.replay_index]
+        except IndexError:
+            return None
 
     def render(self, screen, font_large, font_small):
         """绘制回放画面"""
         if not self.is_replaying:
             return
 
-        if self.replay_index >= len(self.buffer):
+        buf_len = len(self.buffer)
+        if self.replay_index >= buf_len:
             return
 
         frame = self.get_current_frame()
@@ -145,11 +151,11 @@ class ReplaySystem:
                           (BALL_SIZE, BALL_SIZE), BALL_SIZE)
         screen.blit(ball_surf, (int(frame.ball_x) - BALL_SIZE, int(frame.ball_y) - BALL_SIZE))
 
-        # 球轨迹（显示前几帧的球位置）
+        # 球轨迹（显示前几帧的球位置）— 直接使用 deque 的 O(1) 索引
         for offset in range(1, min(6, self.replay_index)):
             past_idx = max(0, self.replay_index - offset * 3)
-            if past_idx < len(self.buffer):
-                past_frame = list(self.buffer)[past_idx]
+            if past_idx < buf_len:
+                past_frame = self.buffer[past_idx]  # deque 支持索引访问
                 alpha = int(60 * (1 - offset / 6))
                 s = pygame.Surface((BALL_SIZE * 2, BALL_SIZE * 2), pygame.SRCALPHA)
                 pygame.draw.circle(s, (255, 255, 255, alpha),

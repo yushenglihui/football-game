@@ -54,16 +54,29 @@ class SoundManager:
     # ============================================================
 
     def _init_mixer(self):
-        """初始化 pygame.mixer"""
+        """初始化 pygame.mixer — 多层回退以确保兼容性"""
         try:
             if not pygame.mixer.get_init():
-                pygame.mixer.init(frequency=22050, size=-16, channels=2, buffer=512)
+                # 尝试特定参数初始化
+                try:
+                    pygame.mixer.init(frequency=22050, size=-16, channels=2, buffer=512)
+                except pygame.error:
+                    # 回退 1：使用默认参数
+                    try:
+                        pygame.mixer.init()
+                    except pygame.error:
+                        # 回退 2：降低采样率
+                        try:
+                            pygame.mixer.init(frequency=11025, size=-16, channels=1, buffer=1024)
+                        except pygame.error:
+                            raise
             # 预留 channel 0 给 BGM，channels 1-7 给 SFX
             self._bgm_channel = pygame.mixer.Channel(0)
             for i in range(1, 8):
                 self._sfx_channels.append(pygame.mixer.Channel(i))
             self._initialized = True
-        except pygame.error:
+        except pygame.error as e:
+            print(f"[音效] 混音器初始化失败: {e}")
             self._initialized = False
             self._enabled = False
 
@@ -233,7 +246,7 @@ class SoundManager:
     def _init_sounds(self):
         """预生成所有事件音效并缓存"""
         sound_specs = {
-            'shoot':       lambda: self._generate_tone(600, 0.12, 'sine', True, 0.5),
+            'shoot':       lambda: self._generate_shoot_sfx(),
             'save':        lambda: self._generate_tone(250, 0.18, 'sine', True, 0.45),
             'goal':        lambda: self._generate_chord([523, 659, 784, 1047], 0.6, 0.6),
             'tackle':      lambda: self._generate_noise(0.18, 0.35),
@@ -242,7 +255,7 @@ class SoundManager:
             'pass':        lambda: self._generate_tone(400, 0.08, 'sine', True, 0.35),
             'hit_post':    lambda: self._generate_tone(180, 0.15, 'triangle', True, 0.5),
             'menu_click':  lambda: self._generate_tone(880, 0.05, 'sine', True, 0.25),
-            'crowd_cheer': lambda: self._generate_cheer(0.7, 0.25),
+            'crowd_cheer': lambda: self._generate_cheer(1.8, 0.35),
         }
 
         for name, generator in sound_specs.items():
@@ -250,11 +263,44 @@ class SoundManager:
                 sound = generator()
                 if sound is not None:
                     self._sounds[name] = sound
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"[音效] 加载 '{name}' 失败: {e}")
+
+    def _generate_shoot_sfx(self):
+        """生成击球音效 — 低频闷响 + 高频冲击，模拟真实踢球声"""
+        if not self._initialized:
+            return None
+
+        sample_rate = 22050
+        duration = 0.25
+        num_samples = int(sample_rate * duration)
+        samples = array.array('h', [0]) * num_samples
+        max_amplitude = int(32767 * 0.55)
+
+        for i in range(num_samples):
+            t = i / sample_rate
+            # 快速起音 + 缓慢衰减
+            attack = min(1.0, t / 0.015)  # 15ms 快速起音
+            decay = max(0.0, 1.0 - t / duration) ** 2.5
+            envelope = attack * decay
+
+            # 低频闷响 (150Hz) + 中频冲击 (450Hz) + 高频细节 (1200Hz)
+            low = math.sin(2 * math.pi * 150 * t) * 0.6
+            mid = math.sin(2 * math.pi * 450 * t) * 0.3
+            high = math.sin(2 * math.pi * 1200 * t) * 0.1 * max(0, 1 - t * 8)
+            # 噪声成分
+            noise = random.uniform(-0.15, 0.15) * max(0, 1 - t * 5)
+
+            value = (low + mid + high + noise) * envelope
+            samples[i] = int(value * max_amplitude)
+
+        try:
+            return pygame.mixer.Sound(buffer=samples)
+        except pygame.error:
+            return None
 
     def _generate_cheer(self, duration, volume=0.3):
-        """生成人群欢呼声 — 分层的噪声 + 多频率混合"""
+        """生成人群欢呼声 — 模拟真实球场欢呼：由弱渐强→高潮→消退"""
         if not self._initialized:
             return None
 
@@ -266,12 +312,22 @@ class SoundManager:
 
         for i in range(num_samples):
             t = i / sample_rate
-            # 群体噪音：多层低频噪声 + 波动
-            envelope = max(0.0, 1.0 - t / duration)
-            envelope *= 0.5 + 0.5 * math.sin(t * 6.0)  # 音量波动模拟人群起伏
-            noise = (random.uniform(-0.4, 0.4) +
-                     random.uniform(-0.3, 0.3) * math.sin(t * 15) +
-                     random.uniform(-0.2, 0.2) * math.sin(t * 23))
+            # 欢呼包络：0.15s 渐入 → 持续 → 渐出
+            fade_in = min(1.0, t / 0.15)
+            fade_out = max(0.0, 1.0 - max(0, t - duration * 0.6) / (duration * 0.4))
+            swell = 0.6 + 0.4 * math.sin(t * 2.5)  # 整体起伏
+            envelope = fade_in * fade_out * swell
+
+            # 层次噪声：多层不同频率的噪声模拟人群
+            layer1 = random.uniform(-0.5, 0.5)  # 基底
+            layer2 = random.uniform(-0.35, 0.35) * math.sin(t * 11)  # 中频脉动
+            layer3 = random.uniform(-0.25, 0.25) * math.sin(t * 19)  # 细碎声
+            layer4 = random.uniform(-0.15, 0.15) * math.sin(t * 7)   # 缓慢起伏
+
+            # 模拟口哨声成分（高频正弦调制）
+            whistle = math.sin(2 * math.pi * 2000 * t) * 0.08 * random.uniform(0, 1)
+
+            noise = layer1 + layer2 + layer3 + layer4 + whistle
             value = noise * envelope
             samples[i] = int(value * max_amplitude)
 
@@ -285,7 +341,7 @@ class SoundManager:
     # ============================================================
 
     def _init_bgm(self):
-        """初始化 BGM — 菜单用欧冠主题曲 MP3，比赛用合成旋律"""
+        """初始化 BGM — 菜单用欧冠主题曲，比赛用 love me again MP3"""
         import os
         from utils import get_base_path
 
@@ -293,8 +349,9 @@ class SoundManager:
 
         # 菜单 BGM: 尝试加载欧冠主题曲 MP3，失败则回退到合成旋律
         mp3_paths = [
+            os.path.join(base, 'assets', 'audio', 'bgm_menu.mp3'),
             os.path.join(base, 'assets', 'bgm_menu.mp3'),
-            os.path.join(base, '素材', '欧冠主题曲_爱给网_aigei_com.mp3'),
+            os.path.join(base, 'assets', 'audio', '欧冠主题曲_爱给网_aigei_com.mp3'),
         ]
         loaded_mp3 = False
         for mp3_path in mp3_paths:
@@ -320,18 +377,35 @@ class SoundManager:
             except Exception:
                 self._sounds['bgm_menu'] = None
 
-        # 比赛 BGM: 快节奏 D小调合成旋律
-        match_notes = [
-            'D4', 'D4', 'F4', 'D4', 'A4', 'D4', 'C5', 'D4',
-            'D4', 'D4', 'F4', 'D4', 'Bb4', 'D4', 'A4', 'D4',
-            'F4', 'F4', 'A4', 'F4', 'C5', 'F4', 'D5', 'F4',
-            'G4', 'G4', 'Bb4', 'G4', 'D5', 'G4', 'F5', 'G4',
+        # 比赛 BGM: 优先加载 love me again MP3
+        match_mp3_paths = [
+            os.path.join(base, 'assets', 'audio', 'bgm_match.mp3'),
+            os.path.join(base, 'assets', 'bgm_match.mp3'),
+            os.path.join(base, 'assets', 'audio', 'love me again.mp3'),
         ]
-        try:
-            self._sounds['bgm_match'] = self._generate_melody(
-                match_notes, 0.20, 'triangle', 0.16)
-        except Exception:
-            self._sounds['bgm_match'] = None
+        loaded_match_mp3 = False
+        for mp3_path in match_mp3_paths:
+            if os.path.exists(mp3_path):
+                try:
+                    self._sounds['bgm_match'] = pygame.mixer.Sound(mp3_path)
+                    loaded_match_mp3 = True
+                    break
+                except pygame.error:
+                    continue
+
+        if not loaded_match_mp3:
+            # 回退：快节奏合成旋律
+            match_notes = [
+                'D4', 'D4', 'F4', 'D4', 'A4', 'D4', 'C5', 'D4',
+                'D4', 'D4', 'F4', 'D4', 'Bb4', 'D4', 'A4', 'D4',
+                'F4', 'F4', 'A4', 'F4', 'C5', 'F4', 'D5', 'F4',
+                'G4', 'G4', 'Bb4', 'G4', 'D5', 'G4', 'F5', 'G4',
+            ]
+            try:
+                self._sounds['bgm_match'] = self._generate_melody(
+                    match_notes, 0.20, 'triangle', 0.16)
+            except Exception:
+                self._sounds['bgm_match'] = None
 
     def _load_config_volumes(self):
         """从 config.json 加载音量设置"""
@@ -350,8 +424,8 @@ class SoundManager:
             # 刷新 BGM 通道音量
             if self._bgm_channel and self._bgm_channel.get_busy():
                 self._bgm_channel.set_volume(self._bgm_volume * self._master_volume)
-        except Exception:
-            pass  # 加载失败时使用默认值
+        except Exception as e:
+            print(f"[音效] 加载音量配置失败: {e}")
 
     # ============================================================
     #  公共 API
@@ -403,13 +477,15 @@ class SoundManager:
         if bgm_key not in self._sounds:
             return
 
-        if self._current_bgm == track_name and self._bgm_channel.get_busy():
+        if self._current_bgm == track_name and self._bgm_channel and self._bgm_channel.get_busy():
             return  # 已在播放相同 BGM
 
         sound = self._sounds[bgm_key]
         if sound is None:
             return
 
+        if self._bgm_channel is None:
+            return
         self._bgm_channel.stop()
         sound.set_volume(self._bgm_volume * self._master_volume)
         self._bgm_channel.play(sound, loops=-1)  # 无限循环
@@ -435,3 +511,19 @@ class SoundManager:
         """设置主音量 (0.0-1.0)"""
         self._master_volume = max(0.0, min(1.0, volume))
         self.set_bgm_volume(self._bgm_volume)  # 刷新 BGM 音量
+
+    # ============================================================
+    #  公共音量属性（替代直接访问私有字段）
+    # ============================================================
+
+    @property
+    def master_volume(self):
+        return self._master_volume
+
+    @property
+    def bgm_volume(self):
+        return self._bgm_volume
+
+    @property
+    def sfx_volume(self):
+        return self._sfx_volume

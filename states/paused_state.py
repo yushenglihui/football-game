@@ -19,6 +19,13 @@ class PausedState(GameState):
             elif g.btn_change_diff.collidepoint(mp):
                 if not g.two_player:
                     return "PAUSED_DIFFICULTY"
+            elif g.btn_change_personality.collidepoint(mp):
+                if not g.two_player:
+                    return "PAUSED_PERSONALITY"
+            elif g.btn_save_game.collidepoint(mp):
+                g.save_load_mode = 'save'
+                g._previous_state = "PAUSED"
+                return "SAVE_LOAD"
             elif g.btn_controls.collidepoint(mp):
                 return "PAUSED_CONTROLS"
             elif g.btn_quit_to_menu.collidepoint(mp):
@@ -41,5 +48,6 @@ class PausedState(GameState):
                  g.game_time, g.max_time)
         draw_pause_menu(screen, g.font_large, g.font_medium, g.font_small,
                         g.btn_resume, g.btn_restart, g.btn_change_diff,
+                        g.btn_change_personality, g.btn_save_game,
                         g.btn_controls, g.btn_quit_to_menu,
-                        g.ai_difficulty, g.two_player)
+                        g.ai_difficulty, g.ai_personality, g.two_player)

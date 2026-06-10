@@ -5,6 +5,7 @@
 
 import pygame
 import math
+from collections import deque
 from constants import *
 
 # 球出界后允许飞出的最大距离（防止球无限飞出屏幕）
@@ -22,7 +23,7 @@ class Ball:
         self.y = float(CENTER_Y)
         self.vx = 0.0
         self.vy = 0.0
-        self.trail = []
+        self.trail = deque(maxlen=15)
         self.owner = None
         self.last_shot_power = 0.0
         self.deflect_timer = 0  # GK扑救后短暂无敌帧，防止球在门前乒乓反弹
@@ -34,12 +35,13 @@ class Ball:
         self.friction_mult = 1.0         # 摩擦系数（天气/场地修改）
         self.shot_origin_x = None        # 射门起始位置 X（距离衰减原点）
         self.shot_origin_y = None        # 射门起始位置 Y
+        self._spin_visual_angle = 0.0  # 旋转视觉角度
         self.spin = 0.0                 # 旋转值（-1~1），正=顺时针/右下弧，负=逆时针/左上弧
 
-    def update(self):
+    def update(self, dt=1/60):
         """更新球的位置"""
         if self.deflect_timer > 0:
-            self.deflect_timer -= 1
+            self.deflect_timer -= dt * 60
 
         if self.owner is not None:
             self.vx = 0
@@ -52,17 +54,21 @@ class Ball:
 
             # 摩擦在移动后施加（更符合物理直觉），带安全上限防止球加速
             effective_friction = min(0.999, BALL_FRICTION * self.friction_mult)
-            self.vx *= effective_friction
-            self.vy *= effective_friction
+            # 帧率无关：pow(friction, dt*60) 确保 60fps 时行为不变
+            friction_per_frame = pow(effective_friction, dt * 60)
+            self.vx *= friction_per_frame
+            self.vy *= friction_per_frame
 
-            # 距离衰减：球飞行越远，减速越明显
+            # 距离衰减：球飞行越远，减速越明显（帧率无关）
             if self.shot_origin_x is not None:
                 dx = self.x - self.shot_origin_x
                 dy = self.y - self.shot_origin_y
                 dist = math.hypot(dx, dy)
                 decay = 1.0 / (1.0 + dist * 0.00035)
-                self.vx *= decay
-                self.vy *= decay
+                # 帧率无关：pow(decay, dt*60) 确保不同帧率下行为一致
+                decay_per_frame = pow(decay, dt * 60)
+                self.vx *= decay_per_frame
+                self.vy *= decay_per_frame
 
             # 马格努斯效应：旋转产生垂直于速度方向的力
             if self.spin != 0.0:
@@ -112,20 +118,24 @@ class Ball:
                 self.y = FIELD_BOTTOM - BALL_SIZE
                 self.vy = -self.vy * 0.55 * self.bounce_mult
 
-            # 记录轨迹
+            # 记录轨迹（deque 自动保持最大15个点）
             self.trail.append((self.x, self.y))
-            if len(self.trail) > 15:
-                self.trail.pop(0)
 
     def check_goal(self):
-        """检查是否进球，返回 'left', 'right' 或 None"""
+        """检查是否进球，返回 'left', 'right' 或 None
+
+        注意：仅当球未被任何球员控球时才检测进球，
+        避免球员带球走入自家球门时意外触发进球。
+        """
+        if self.owner is not None:
+            return None
         # 球门区域：左右球门在场地外侧
         # 左球门：x 从 FIELD_LEFT-GOAL_WIDTH 到 FIELD_LEFT，y 从 GOAL_TOP 到 GOAL_BOTTOM
         # 右球门：x 从 FIELD_RIGHT 到 FIELD_RIGHT+GOAL_WIDTH，y 从 GOAL_TOP 到 GOAL_BOTTOM
-        if GOAL_TOP < self.y < GOAL_BOTTOM:
-            if FIELD_LEFT - GOAL_WIDTH < self.x < FIELD_LEFT:
+        if GOAL_TOP <= self.y <= GOAL_BOTTOM:
+            if FIELD_LEFT - GOAL_WIDTH <= self.x <= FIELD_LEFT:
                 return 'left'  # 球进入左球门 -> 右侧球队得分
-            elif FIELD_RIGHT < self.x < FIELD_RIGHT + GOAL_WIDTH:
+            elif FIELD_RIGHT <= self.x <= FIELD_RIGHT + GOAL_WIDTH:
                 return 'right'  # 球进入右球门 -> 左侧球队得分
         return None
 
@@ -159,7 +169,7 @@ class Ball:
         # 绘制球本身
         if ball_alpha > 0:
             ball_color = (*WHITE, ball_alpha)
-            outline_color = (* (200, 200, 200), ball_alpha)
+            outline_color = (*(200, 200, 200), ball_alpha)
             ball_surf = pygame.Surface((BALL_SIZE * 2, BALL_SIZE * 2), pygame.SRCALPHA)
             pygame.draw.circle(ball_surf, ball_color, (BALL_SIZE, BALL_SIZE), BALL_SIZE)
             pygame.draw.circle(ball_surf, outline_color, (BALL_SIZE, BALL_SIZE), BALL_SIZE, 2)
@@ -167,8 +177,6 @@ class Ball:
             # 旋转指示器：球面上的弧线显示旋转方向和强度
             if abs(self.spin) > 0.05 and self.owner is None:
                 # 旋转视觉角度随时间累积
-                if not hasattr(self, '_spin_visual_angle'):
-                    self._spin_visual_angle = 0.0
                 self._spin_visual_angle += self.spin * 0.5
                 # 绘制2条短弧线表示旋转
                 for i in range(2):

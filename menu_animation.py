@@ -92,9 +92,10 @@ class MenuAnimation:
 
         # 高光慢动作期间减速
         if self.highlight_timer > 0:
-            self.highlight_timer -= 1
-            self.highlight_scale = 1.0 + (self.highlight_timer / 90.0) * 0.6
-            if self.highlight_timer == 0:
+            self.highlight_timer -= dt * 60
+            self.highlight_scale = 1.0 + (self.highlight_timer / max(1, self._highlight_max_timer)) * 0.6
+            if self.highlight_timer <= 0:
+                self.highlight_timer = 0
                 self._reset_scene()
                 return
             sim_dt = dt * 0.3  # 30% 速度 = 慢动作
@@ -102,8 +103,8 @@ class MenuAnimation:
             sim_dt = dt * self.current_speed
 
         # === 更新 AI 球员 ===
-        self.ai_blue.update_ai(self.ball, self.ai_red)
-        self.ai_red.update_ai(self.ball, self.ai_blue)
+        self.ai_blue.update_ai(self.ball, self.ai_red, sim_dt)
+        self.ai_red.update_ai(self.ball, self.ai_blue, sim_dt)
 
         # === 两 AI 碰撞分离 ===
         dist = math.hypot(self.ai_blue.x - self.ai_red.x, self.ai_blue.y - self.ai_red.y)
@@ -111,20 +112,20 @@ class MenuAnimation:
             nx = (self.ai_red.x - self.ai_blue.x) / dist if dist > 0 else 1
             ny = (self.ai_red.y - self.ai_blue.y) / dist if dist > 0 else 0
             overlap = PLAYER_SIZE * 2 - dist
-            if self.ai_blue.tackle_timer == 0 and self.ai_red.tackle_timer == 0:
+            if self.ai_blue.tackle_timer <= 0 and self.ai_red.tackle_timer <= 0:
                 self.ai_blue.x -= nx * overlap * 0.5
                 self.ai_blue.y -= ny * overlap * 0.5
                 self.ai_red.x += nx * overlap * 0.5
                 self.ai_red.y += ny * overlap * 0.5
 
         # === 更新守门员 ===
-        self.gk_blue.update(self.ball)
-        self.gk_red.update(self.ball)
+        self.gk_blue.update(self.ball, sim_dt)
+        self.gk_red.update(self.ball, sim_dt)
         self.gk_blue.attempt_save(self.ball)
         self.gk_red.attempt_save(self.ball)
 
         # === 更新球 ===
-        self.ball.update()
+        self.ball.update(sim_dt)
 
         # === 检查扑救 ===
         self.gk_blue.check_save(self.ball)
@@ -145,7 +146,7 @@ class MenuAnimation:
             p.update()
 
         # === 场景计时器 ===
-        self.scene_timer -= 1
+        self.scene_timer -= dt * 60
         if self.scene_timer <= 0 and self.highlight_timer == 0:
             self._reset_scene()
 
@@ -213,7 +214,6 @@ class MenuAnimation:
         self._highlight_max_timer = timer
         self.highlight_text = text
         self.highlight_scale = 1.6
-        self.current_speed = 0.3  # 慢动作
 
         # 粒子爆发
         if event_type == 'goal':
@@ -272,11 +272,11 @@ class MenuAnimation:
         self.ai_red.charge_power = 0.0
         self.ai_red.render_offset_y = 0.0
 
-        self.gk_blue.reset()
-        self.gk_red.reset()
-        # 同步 GK 统计数据（reset() 不会重置 stats）
+        # 保存旧场景的扑救数（在 reset 之前），避免重置后第一次扑救误判高光
         self._prev_gk_saves_blue = self.gk_blue.stats.get('saves', 0)
         self._prev_gk_saves_red = self.gk_red.stats.get('saves', 0)
+        self.gk_blue.reset()
+        self.gk_red.reset()
 
         self.highlight_timer = 0
         self.highlight_text = ""

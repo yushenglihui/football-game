@@ -4,6 +4,8 @@ import random
 from states.base import GameState
 from ui import draw_setup_screen
 from constants import TEAMS_DATA
+from sound_manager import SoundManager
+from config_manager import ConfigManager
 
 
 class SetupState(GameState):
@@ -42,6 +44,19 @@ class SetupState(GameState):
 
     def _handle_setup_click(self, mp):
         g = self.game
+        num_teams = len(TEAMS_DATA)
+        # 防御：无球队数据时跳过球队选择逻辑
+        if num_teams == 0:
+            if g.btn_back_setup.collidepoint(mp):
+                SoundManager.get_instance().play("menu_click")
+                if g.two_player:
+                    return "MODE_SELECT"
+                else:
+                    return "DIFFICULTY_SELECT"
+            elif g.btn_enter_game.collidepoint(mp):
+                SoundManager.get_instance().play("menu_click")
+                return "THEME_SELECT"
+            return None
 
         if g.show_team_picker is not None:
             if g.close_picker_btn.collidepoint(mp):
@@ -70,15 +85,17 @@ class SetupState(GameState):
             elif g.logo_btn_r.collidepoint(mp):
                 g.show_team_picker = "right"
             elif g.random_btn_l.collidepoint(mp):
-                idx = random.randint(0, len(TEAMS_DATA) - 1)
-                g.team_left_idx = idx
-                g.team_name_left = TEAMS_DATA[idx]['name']
-                g.color_left = TEAMS_DATA[idx]['color']
+                if num_teams > 0:
+                    idx = random.randint(0, num_teams - 1)
+                    g.team_left_idx = idx
+                    g.team_name_left = TEAMS_DATA[idx]['name']
+                    g.color_left = TEAMS_DATA[idx]['color']
             elif g.random_btn_r.collidepoint(mp):
-                idx = random.randint(0, len(TEAMS_DATA) - 1)
-                g.team_right_idx = idx
-                g.team_name_right = TEAMS_DATA[idx]['name']
-                g.color_right = TEAMS_DATA[idx]['color']
+                if num_teams > 0:
+                    idx = random.randint(0, num_teams - 1)
+                    g.team_right_idx = idx
+                    g.team_name_right = TEAMS_DATA[idx]['name']
+                    g.color_right = TEAMS_DATA[idx]['color']
             for rect, col in g.color_rects_l:
                 if rect.collidepoint(mp):
                     g.color_left = col
@@ -89,12 +106,25 @@ class SetupState(GameState):
                     g.team_right_idx = None
             # 导航
             if g.btn_back_setup.collidepoint(mp):
+                SoundManager.get_instance().play("menu_click")
                 if g.two_player:
                     return "MODE_SELECT"
                 else:
                     return "DIFFICULTY_SELECT"
             elif g.btn_enter_game.collidepoint(mp):
+                SoundManager.get_instance().play("menu_click")
                 return "THEME_SELECT"
+            # AI 战术人格选择（仅单人模式）
+            if not g.two_player:
+                if g.btn_pers_aggressive.collidepoint(mp):
+                    g.ai_personality = 'aggressive'
+                    ConfigManager.get_instance().set("player_preferences.personality", 'aggressive')
+                elif g.btn_pers_balanced.collidepoint(mp):
+                    g.ai_personality = 'balanced'
+                    ConfigManager.get_instance().set("player_preferences.personality", 'balanced')
+                elif g.btn_pers_defensive.collidepoint(mp):
+                    g.ai_personality = 'defensive'
+                    ConfigManager.get_instance().set("player_preferences.personality", 'defensive')
         return None
 
     def update(self, dt):
@@ -102,12 +132,19 @@ class SetupState(GameState):
 
     def render(self, screen):
         g = self.game
+        # 准备当前选中球队的属性
+        attrs_l = None
+        attrs_r = None
+        if g.team_left_idx is not None and 0 <= g.team_left_idx < len(TEAMS_DATA):
+            attrs_l = TEAMS_DATA[g.team_left_idx].get('attributes')
+        if g.team_right_idx is not None and 0 <= g.team_right_idx < len(TEAMS_DATA):
+            attrs_r = TEAMS_DATA[g.team_right_idx].get('attributes')
         draw_setup_screen(screen, g.font_large, g.font_medium, g.font_small,
                           g.team_name_left, g.team_name_right,
                           g.color_left, g.color_right,
                           g.team_left_idx, g.team_right_idx,
                           g.team_logos, g.team_logos_real,
-                          g.two_player, g.ai_difficulty,
+                          g.two_player, g.ai_difficulty, g.ai_personality,
                           g.box_l, g.box_r, g.logo_btn_l, g.logo_btn_r,
                           g.rect_input_l, g.rect_input_r,
                           g.color_rects_l, g.color_rects_r,
@@ -115,4 +152,6 @@ class SetupState(GameState):
                           g.btn_back_setup, g.btn_enter_game,
                           g.active_input_box,
                           g.show_team_picker, g.team_pick_rects,
-                          g.close_picker_btn, g.clear_pick_btn, g.custom_logo_btn)
+                          g.close_picker_btn, g.clear_pick_btn, g.custom_logo_btn,
+                          g.btn_pers_aggressive, g.btn_pers_balanced, g.btn_pers_defensive,
+                          attrs_l, attrs_r)

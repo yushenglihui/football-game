@@ -30,10 +30,17 @@ Thumbs.db
 
 # Debug / error reports
 报错/
+_trash/
 
 # Logs
 *.log
 _crash_log.txt
+
+# Promo materials
+promo/
+
+# Generated output (videos, images, API keys)
+output/
 
 # Temporary files
 *.tmp

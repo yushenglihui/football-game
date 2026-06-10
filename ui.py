@@ -6,7 +6,7 @@ UI绘制模块
 import pygame
 import math
 from constants import *
-from utils import create_gradient_surface, draw_glow_circle
+from utils import create_gradient_surface, draw_glow_circle, fit_panel, get_safe_font
 from resources import ResourceManager
 
 
@@ -55,10 +55,12 @@ def draw_field(screen, goal_net_shake=0, theme=None):
     pygame.draw.circle(screen, circ_c, (CENTER_X, CENTER_Y), 70, 2)
     pygame.draw.circle(screen, circ_c, (CENTER_X, CENTER_Y), 4)
 
-    # 发球点装饰
-    dot_color = (*line_c[:3], 100) if len(line_c) == 3 else line_c
+    # 发球点装饰（使用 SRCALPHA Surface 避免 RGBA 直接绘制到普通屏幕）
+    dot_base = line_c[:3]
     for dx, dy in [(0, 0), (-FIELD_WIDTH//4, 0), (FIELD_WIDTH//4, 0), (0, -FIELD_HEIGHT//4), (0, FIELD_HEIGHT//4)]:
-        pygame.draw.circle(screen, dot_color, (CENTER_X + dx, CENTER_Y + dy), 3)
+        dot_surf = pygame.Surface((7, 7), pygame.SRCALPHA)
+        pygame.draw.circle(dot_surf, (*dot_base, 100), (3, 3), 3)
+        screen.blit(dot_surf, (CENTER_X + dx - 3, CENTER_Y + dy - 3))
 
     # 禁区
     penalty_w, penalty_h = 130, 240
@@ -109,37 +111,45 @@ def draw_goal_net(screen, side, shake_amount=0):
     # 球网颜色
     net_color = (180, 185, 195)
     net_alpha = 150
-    
+
+    # 使用临时 SRCALPHA Surface 绘制半透明球网，避免 RGBA 直接绘制到普通屏幕
+    net_width = int(abs(end_x - start_x)) + 2
+    net_height = int(y_end - y_start) + 2
+    net_surf = pygame.Surface((net_width, net_height), pygame.SRCALPHA)
+    net_offset_x = int(min(start_x, end_x)) - 1
+    net_offset_y = int(y_start) - 1
+
     # 垂直线
     num_vertical = 6
     vertical_spacing = (end_x - start_x) / (num_vertical - 1)
-    
+
     for i in range(num_vertical):
-        x = start_x + i * vertical_spacing
+        x = start_x + i * vertical_spacing - net_offset_x
         # 添加抖动效果
         if shake_amount > 0:
             x += shake_amount * (0.5 - i / (num_vertical - 1)) * 3
-        
-        pygame.draw.line(screen, (net_color[0], net_color[1], net_color[2], net_alpha),
-                        (x, y_start), (x, y_end), 1)
-    
+        pygame.draw.line(net_surf, (*net_color, net_alpha),
+                        (int(x), int(y_start - net_offset_y)),
+                        (int(x), int(y_end - net_offset_y)), 1)
+
     # 水平线
     num_horizontal = 8
     horizontal_spacing = (y_end - y_start) / (num_horizontal - 1)
-    
+
     for i in range(num_horizontal):
-        y = y_start + i * horizontal_spacing
+        y = y_start + i * horizontal_spacing - net_offset_y
         # 添加抖动效果
         if shake_amount > 0:
             shake = shake_amount * (math.sin(i * 0.8) + 1) * 1.5
-            start_x_shake = start_x + shake
-            end_x_shake = end_x + shake
+            sx = start_x + shake - net_offset_x
+            ex = end_x + shake - net_offset_x
         else:
-            start_x_shake = start_x
-            end_x_shake = end_x
-        
-        pygame.draw.line(screen, (net_color[0], net_color[1], net_color[2], net_alpha),
-                        (start_x_shake, y), (end_x_shake, y), 1)
+            sx = start_x - net_offset_x
+            ex = end_x - net_offset_x
+        pygame.draw.line(net_surf, (*net_color, net_alpha),
+                        (int(sx), int(y)), (int(ex), int(y)), 1)
+
+    screen.blit(net_surf, (net_offset_x, net_offset_y))
 
 
 def draw_hud(screen, font_medium, font_large, score_left, score_right, 
@@ -169,8 +179,8 @@ def draw_hud(screen, font_medium, font_large, score_left, score_right,
     
     # 左侧队徽 - 更大尺寸
     logo_size = 48
-    if team_left_idx is not None and team_logos is not None:
-        logo_l = pygame.transform.scale(team_logos[team_left_idx], (logo_size, logo_size))
+    if team_left_idx is not None and team_logos is not None and 0 <= team_left_idx < len(team_logos):
+        logo_l = ResourceManager.get_instance().get_logo_scaled(team_logos[team_left_idx], logo_size, logo_size)
         screen.blit(logo_l, (left_start, panel_y + 11))
     else:
         pygame.draw.circle(screen, color_left, (left_start + logo_size//2, panel_y + 35), logo_size//2)
@@ -192,8 +202,8 @@ def draw_hud(screen, font_medium, font_large, score_left, score_right,
     screen.blit(name_r, name_r_rect)
     
     # 右侧队徽
-    if team_right_idx is not None and team_logos is not None:
-        logo_r = pygame.transform.scale(team_logos[team_right_idx], (logo_size, logo_size))
+    if team_right_idx is not None and team_logos is not None and 0 <= team_right_idx < len(team_logos):
+        logo_r = ResourceManager.get_instance().get_logo_scaled(team_logos[team_right_idx], logo_size, logo_size)
         screen.blit(logo_r, (right_end - logo_size, panel_y + 11))
     else:
         pygame.draw.circle(screen, color_right, (right_end - logo_size//2, panel_y + 35), logo_size//2)
@@ -222,8 +232,24 @@ def draw_hud(screen, font_medium, font_large, score_left, score_right,
     screen.blit(time_surf, time_surf.get_rect(center=(CENTER_X, score_panel_y + 48)))
 
 
-def draw_player_bars(screen, font_small, player1, player2, team_name_left, team_name_right):
-    """绘制球员状态条（体力、蓄力、滑铲冷却）"""
+def draw_hud_with_personality(screen, font_medium, font_large, score_left, score_right,
+                              team_name_left, team_name_right, color_left, color_right,
+                              team_left_idx=None, team_right_idx=None, team_logos=None,
+                              game_time=0, max_time=90, ai_personality='balanced'):
+    """绘制HUD + AI人格badge（完整版）"""
+    draw_hud(screen, font_medium, font_large, score_left, score_right,
+             team_name_left, team_name_right, color_left, color_right,
+             team_left_idx, team_right_idx, team_logos, game_time, max_time)
+    # AI人格badge显示在右侧队名下方
+    if ai_personality:
+        font_small = ResourceManager.get_instance().get_font("microsoftyahei", 14)
+        x = SCREEN_WIDTH - 300
+        y = 82
+        draw_personality_badge(screen, font_small, x, y, ai_personality)
+
+
+def draw_player_bars(screen, font_small, player1, player2, team_name_left, team_name_right, ai_personality=None):
+    """绘制球员状态条（体力、蓄力、滑铲冷却）+ AI人格图标"""
     bar_w, bar_h = 180, 12
     spacing = 6
     
@@ -231,14 +257,15 @@ def draw_player_bars(screen, font_small, player1, player2, team_name_left, team_
     left_x = FIELD_LEFT + 10
     left_y = FIELD_BOTTOM - 85  # 向上移动，避免被遮挡
     
-    # 背景面板
+    # 背景面板（带半透明边框，直接绘制到 SRCALPHA Surface 上）
     panel_l = pygame.Surface((bar_w + 20, 80), pygame.SRCALPHA)
     panel_l.fill((10, 15, 30, 200))
+    pygame.draw.rect(panel_l, (60, 80, 120, 150), panel_l.get_rect(), 1, border_radius=8)
     screen.blit(panel_l, (left_x - 10, left_y - 5))
-    pygame.draw.rect(screen, (60, 80, 120, 150), (left_x - 10, left_y - 5, bar_w + 20, 80), 1, border_radius=8)
     
-    # 球队名标签
-    name_l = font_small.render(team_name_left[:8], True, BLUE_TEAM)
+    # 球队名标签（超长截断加省略号）
+    name_display_l = team_name_left[:7] + '…' if len(team_name_left) > 8 else team_name_left
+    name_l = font_small.render(name_display_l, True, BLUE_TEAM)
     screen.blit(name_l, (left_x, left_y - 2))
     
     # 体力条
@@ -254,7 +281,8 @@ def draw_player_bars(screen, font_small, player1, player2, team_name_left, team_
                   0, YELLOW_NEON, (60, 60, 60), "射门")
     
     # 滑铲冷却条
-    tackle_cd_ratio = max(0, 1 - player1.tackle_cooldown / 210)
+    cd_max1 = getattr(player1, 'tackle_cooldown_max', 210)
+    tackle_cd_ratio = max(0, 1 - player1.tackle_cooldown / max(1, cd_max1))
     _draw_bar(screen, left_x, left_y + 18 + (bar_h + spacing) * 2, bar_w, bar_h,
               tackle_cd_ratio, (52, 152, 219), (60, 60, 60), "滑铲")
     
@@ -262,17 +290,26 @@ def draw_player_bars(screen, font_small, player1, player2, team_name_left, team_
     right_x = FIELD_RIGHT - bar_w - 10
     right_y = FIELD_BOTTOM - 85  # 向上移动，避免被遮挡
     
-    # 背景面板
+    # 背景面板（带半透明边框，直接绘制到 SRCALPHA Surface 上）
     panel_r = pygame.Surface((bar_w + 20, 80), pygame.SRCALPHA)
     panel_r.fill((10, 15, 30, 200))
+    pygame.draw.rect(panel_r, (60, 80, 120, 150), panel_r.get_rect(), 1, border_radius=8)
     screen.blit(panel_r, (right_x - 10, right_y - 5))
-    pygame.draw.rect(screen, (60, 80, 120, 150), (right_x - 10, right_y - 5, bar_w + 20, 80), 1, border_radius=8)
     
-    # 球队名标签（右对齐）
-    name_r = font_small.render(team_name_right[:8], True, RED_TEAM)
+    # 球队名标签（右对齐，超长截断加省略号）
+    name_display_r = team_name_right[:7] + '…' if len(team_name_right) > 8 else team_name_right
+    name_r = font_small.render(name_display_r, True, RED_TEAM)
     name_r_rect = name_r.get_rect(right=right_x + bar_w)
     name_r_rect.y = right_y - 2  # 设置正确的垂直位置
     screen.blit(name_r, name_r_rect)
+
+    # AI人格图标（如果提供）
+    if ai_personality:
+        from player import AI_PERSONALITY
+        pers_info = AI_PERSONALITY.get(ai_personality, {})
+        if pers_info:
+            pers_icon = font_small.render(pers_info.get('icon', ''), True, YELLOW_NEON)
+            screen.blit(pers_icon, (right_x + bar_w - 20, right_y - 2))
     
     # 体力条 - 右侧面板使用正常的左对齐，不是倒过来
     _draw_bar(screen, right_x, right_y + 18, bar_w, bar_h,
@@ -287,7 +324,8 @@ def draw_player_bars(screen, font_small, player1, player2, team_name_left, team_
                   0, YELLOW_NEON, (60, 60, 60), "射门")
     
     # 滑铲冷却条
-    tackle_cd_ratio2 = max(0, 1 - player2.tackle_cooldown / 210)
+    cd_max2 = getattr(player2, 'tackle_cooldown_max', 210)
+    tackle_cd_ratio2 = max(0, 1 - player2.tackle_cooldown / max(1, cd_max2))
     _draw_bar(screen, right_x, right_y + 18 + (bar_h + spacing) * 2, bar_w, bar_h,
               tackle_cd_ratio2, (52, 152, 219), (60, 60, 60), "滑铲")
 
@@ -319,9 +357,10 @@ def _draw_bar(screen, x, y, w, h, ratio, fill_color, bg_color, label):
 def draw_goal_effect(screen, font_large, goal_timer, goal_text, goal_pulse_scale, celebration_team, particles):
     """绘制进球特效 — 带发光的动态文字 + 脉冲缩放"""
     if goal_timer > 0:
-        alpha = min(255, goal_timer * 8)
-        progress = goal_timer / 100.0  # 0→1 递减
-        flash_phase = int(goal_timer / 5) % 2 == 0
+        alpha = min(255, int(goal_timer * 150))  # goal_timer 现在为秒
+        progress = 1.0 - (goal_timer / 1.7)  # 0→1 递增
+        # 时间驱动闪烁：每 150ms 切换
+        flash_phase = int(pygame.time.get_ticks() / 150) % 2 == 0
 
         # —— 外层光晕 ——
         res = ResourceManager.get_instance()
@@ -351,104 +390,124 @@ def draw_goal_effect(screen, font_large, goal_timer, goal_text, goal_pulse_scale
         # 注意：粒子已由 draw_game_screen() 统一绘制，这里不再重复绘制
 
 
-def draw_game_over(screen, font_large, font_medium, score_left, score_right, 
-                   team_name_left, team_name_right, game_time, max_time):
-    """绘制游戏结束界面"""
-    overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-    overlay.fill((0, 0, 0, 180))
-    screen.blit(overlay, (0, 0))
-    
-    # 结果面板
-    panel_w, panel_h = 600, 350
-    panel_x = CENTER_X - panel_w // 2
-    panel_y = CENTER_Y - panel_h // 2
-    
-    panel_bg = create_gradient_surface(panel_w, panel_h, (25, 30, 50), (35, 45, 70), vertical=True)
-    screen.blit(panel_bg, (panel_x, panel_y))
-    pygame.draw.rect(screen, GOLD_TEAM, (panel_x, panel_y, panel_w, panel_h), 3, border_radius=20)
-    
-    # 标题
-    title = font_large.render("比赛结束", True, GOLD_TEAM)
-    screen.blit(title, title.get_rect(center=(CENTER_X, panel_y + 40)))
-    
-    # 比分
-    score_font = pygame.font.SysFont("Impact", 48)
-    score_text = f"{score_left} - {score_right}"
-    score_surf = score_font.render(score_text, True, WHITE)
-    screen.blit(score_surf, score_surf.get_rect(center=(CENTER_X, panel_y + 100)))
-    
-    # 结果
-    if score_left > score_right:
-        result_text = f"{team_name_left} 获胜！"
-        result_color = BLUE_TEAM
-    elif score_right > score_left:
-        result_text = f"{team_name_right} 获胜！"
-        result_color = RED_TEAM
-    else:
-        result_text = "平局！"
-        result_color = YELLOW_NEON
-    
-    result_surf = font_large.render(result_text, True, result_color)
-    screen.blit(result_surf, result_surf.get_rect(center=(CENTER_X, panel_y + 160)))
-    
-    # 统计信息
-    stats_text = f"比赛时长: {int(game_time)}秒 / {int(max_time)}秒"
-    stats_surf = font_medium.render(stats_text, True, SILVER_TEAM)
-    screen.blit(stats_surf, stats_surf.get_rect(center=(CENTER_X, panel_y + 220)))
-    
-    # 提示
-    hint_text = "按 [R] 重新开始 | 按 [ESC] 返回菜单"
-    hint_surf = font_medium.render(hint_text, True, WHITE)
-    screen.blit(hint_surf, hint_surf.get_rect(center=(CENTER_X, panel_y + 280)))
-
-
 def draw_pause_menu(screen, font_large, font_medium, font_small,
                     btn_resume, btn_restart, btn_change_diff,
-                    btn_controls, btn_quit_to_menu,
-                    ai_difficulty, two_player, show_difficulty=False,
-                    btn_easy=None, btn_normal=None, btn_hard=None, btn_back=None):
+                    btn_change_personality=None, btn_save_game=None,
+                    btn_controls=None, btn_quit_to_menu=None,
+                    ai_difficulty='normal', ai_personality='balanced',
+                    two_player=False, show_difficulty=False,
+                    show_personality=False,
+                    btn_easy=None, btn_normal=None, btn_hard=None, btn_back=None,
+                    btn_pers_aggressive=None, btn_pers_balanced=None,
+                    btn_pers_defensive=None, btn_pers_long_ball=None,
+                    btn_pers_wing_play=None, btn_pers_tiki_taka=None,
+                    btn_pers_back=None):
     """绘制暂停菜单"""
+    from player import AI_PERSONALITY
     # 半透明遮罩
     overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
     overlay.fill((0, 0, 0, 160))
     screen.blit(overlay, (0, 0))
-    
-    # 暂停面板
-    panel_w, panel_h = 400, 420 if not show_difficulty else 380
+
+    # 面板高度自适应
+    if show_personality:
+        panel_h = 400
+    elif show_difficulty:
+        panel_h = 380
+    else:
+        panel_h = 490
+    panel_w = 400
     panel_x = CENTER_X - panel_w // 2
-    panel_y = 130
-    
+    panel_y = max(60, (SCREEN_HEIGHT - panel_h) // 2)
+
     panel_bg = create_gradient_surface(panel_w, panel_h, (20, 25, 45, 240), (35, 45, 70, 240), vertical=True)
+    pygame.draw.rect(panel_bg, GOLD_TEAM, panel_bg.get_rect(), 3, border_radius=20)
+    pygame.draw.rect(panel_bg, (60, 80, 120, 150), (2, 2, panel_w - 4, panel_h - 4), 2, border_radius=18)
     screen.blit(panel_bg, (panel_x, panel_y))
-    pygame.draw.rect(screen, GOLD_TEAM, (panel_x, panel_y, panel_w, panel_h), 3, border_radius=20)
-    pygame.draw.rect(screen, (60, 80, 120, 150), (panel_x + 2, panel_y + 2, panel_w - 4, panel_h - 4), 2, border_radius=18)
-    
+
+    if show_personality:
+        # 人格选择界面
+        title = font_large.render("🧠 AI战术风格", True, GOLD_TEAM)
+        screen.blit(title, title.get_rect(center=(CENTER_X, panel_y + 40)))
+
+        pers_info = AI_PERSONALITY.get(ai_personality, AI_PERSONALITY['balanced'])
+        cur_text = font_small.render(f"当前: {pers_info['icon']} {pers_info['name']}", True, YELLOW_NEON)
+        screen.blit(cur_text, cur_text.get_rect(center=(CENTER_X, panel_y + 70)))
+
+        mouse_pos = pygame.mouse.get_pos()
+        pers_buttons = [
+            (btn_pers_aggressive, 'aggressive'),
+            (btn_pers_balanced, 'balanced'),
+            (btn_pers_defensive, 'defensive'),
+            (btn_pers_long_ball, 'long_ball'),
+            (btn_pers_wing_play, 'wing_play'),
+            (btn_pers_tiki_taka, 'tiki_taka'),
+        ]
+        for btn, pers_key in pers_buttons:
+            if btn is None:
+                continue
+            p = AI_PERSONALITY.get(pers_key, {})
+            is_hover = btn.collidepoint(mouse_pos)
+            is_selected = (ai_personality == pers_key)
+            color = GOLD_TEAM if is_selected else (SILVER_TEAM if is_hover else (80, 90, 120))
+            bg = pygame.Surface((btn.width, btn.height), pygame.SRCALPHA)
+            alpha = 200 if (is_selected or is_hover) else 120
+            bg.fill((*color, alpha))
+            border_w = 3 if is_selected else 1
+            pygame.draw.rect(bg, color, bg.get_rect(), border_w, border_radius=8)
+            screen.blit(bg, (btn.x, btn.y))
+            label = f"{p.get('icon', '')} {p.get('name', pers_key)}"
+            txt = font_small.render(label, True, WHITE if is_selected else SILVER_TEAM)
+            screen.blit(txt, txt.get_rect(center=btn.center))
+
+        # 返回按钮
+        if btn_pers_back:
+            is_hover = btn_pers_back.collidepoint(mouse_pos)
+            color = SILVER_TEAM
+            bg = create_gradient_surface(btn_pers_back.width, btn_pers_back.height,
+                (min(255, color[0]+30), min(255, color[1]+30), min(255, color[2]+30)) if is_hover else (35, 45, 65),
+                color if is_hover else (25, 35, 55), vertical=True)
+            screen.blit(bg, (btn_pers_back.x, btn_pers_back.y))
+            pygame.draw.rect(screen, WHITE if is_hover else color, btn_pers_back, 2, border_radius=12)
+            txt = font_small.render("← 返回", True, WHITE)
+            screen.blit(txt, txt.get_rect(center=btn_pers_back.center))
+        return
+
     if not show_difficulty:
         # 标题
         title = font_large.render("⏸ 比赛暂停", True, GOLD_TEAM)
         screen.blit(title, title.get_rect(center=(CENTER_X, panel_y + 40)))
-        
-        # 当前AI难度显示
+
+        # 当前AI难度和人格显示
         diff_text = f"AI难度: {ai_difficulty.upper()}"
         diff_color = GREEN_NEON if ai_difficulty == 'easy' else (YELLOW_NEON if ai_difficulty == 'normal' else RED_TEAM)
         diff_surf = font_small.render(diff_text, True, diff_color)
-        screen.blit(diff_surf, diff_surf.get_rect(center=(CENTER_X, panel_y + 75)))
-        
+        screen.blit(diff_surf, diff_surf.get_rect(center=(CENTER_X, panel_y + 72)))
+
+        pers_info = AI_PERSONALITY.get(ai_personality, AI_PERSONALITY['balanced'])
+        pers_text = f"AI战术: {pers_info['icon']} {pers_info['name']}"
+        pers_surf = font_small.render(pers_text, True, YELLOW_NEON)
+        screen.blit(pers_surf, pers_surf.get_rect(center=(CENTER_X, panel_y + 95)))
+
         mouse_pos = pygame.mouse.get_pos()
-        
+
         # 绘制按钮
         buttons = [
-            (btn_resume, "▶ 继续比赛", BLUE_TEAM),
-            (btn_restart, "🔄 重新开始", GREEN_NEON),
-            (btn_change_diff, "⚙️ 更改AI难度" if not two_player else "⚙️ 双人模式", 
-             SILVER_TEAM if two_player else ORANGE_NEON),
-            (btn_controls, "🎮 键位说明", PURPLE_NEON),
-            (btn_quit_to_menu, "🏠 返回主菜单", RED_TEAM),
+            (btn_resume, "▶ 继续比赛", BLUE_TEAM, False),
+            (btn_restart, "🔄 重新开始", GREEN_NEON, False),
+            (btn_change_diff, "⚙️ 更改AI难度" if not two_player else "⚙️ 双人模式",
+             SILVER_TEAM if two_player else ORANGE_NEON, two_player),
+            (btn_change_personality, "🧠 更改AI战术" if not two_player else "🧠 双人模式",
+             SILVER_TEAM if two_player else PURPLE_NEON, two_player),
+            (btn_save_game, "💾 保存游戏", BLUE_TEAM, False),
+            (btn_controls, "🎮 键位说明", PURPLE_NEON, False),
+            (btn_quit_to_menu, "🏠 返回主菜单", RED_TEAM, False),
         ]
         
-        for btn, label, color in buttons:
-            is_hover = btn.collidepoint(mouse_pos)
-            is_disabled = (btn == btn_change_diff and two_player)
+        for item in buttons:
+            btn, label, color = item[0], item[1], item[2]
+            is_disabled = item[3] if len(item) > 3 else False
+            is_hover = btn and btn.collidepoint(mouse_pos)
             
             if is_disabled:
                 color = (80, 80, 80)
@@ -520,8 +579,9 @@ def draw_help(screen, font_large, font_medium, font_small, btn_back_h):
     draw_glow_circle(screen, 150, 100, 80, BLUE_TEAM, 30)
     draw_glow_circle(screen, SCREEN_WIDTH - 150, 100, 80, RED_TEAM, 30)
     
-    # 主面板
-    panel_rect = pygame.Rect(60, 40, 880, 540)
+    # 主面板（自动适配较小分辨率）
+    pw, ph = fit_panel(880, 540)
+    panel_rect = pygame.Rect(60, 40, pw, ph)
     panel_bg = create_gradient_surface(panel_rect.width, panel_rect.height, (20, 25, 40, 240), (30, 35, 55, 240), vertical=True)
     screen.blit(panel_bg, (panel_rect.x, panel_rect.y))
     pygame.draw.rect(screen, (60, 80, 120), panel_rect, 3, border_radius=16)
@@ -562,7 +622,7 @@ def draw_help(screen, font_large, font_medium, font_small, btn_back_h):
 
 
 def draw_mode_select(screen, font_large, font_medium, font_small, btn_single, btn_multi, btn_back, two_player,
-                     btn_golden_goal=None):
+                     btn_golden_goal=None, btn_time_challenge=None, btn_tournament=None):
     """绘制模式选择界面"""
     bg = create_gradient_surface(SCREEN_WIDTH, SCREEN_HEIGHT, (8, 10, 22), (18, 25, 45), vertical=True)
     screen.blit(bg, (0, 0))
@@ -626,6 +686,42 @@ def draw_mode_select(screen, font_large, font_medium, font_small, btn_single, bt
         t_gg_sub = font_small.render("(突然死亡 · 90秒限时)", True, (180, 170, 120))
         screen.blit(t_gg, t_gg.get_rect(center=(btn_golden_goal.centerx, btn_golden_goal.centery - 12)))
         screen.blit(t_gg_sub, t_gg_sub.get_rect(center=(btn_golden_goal.centerx, btn_golden_goal.centery + 15)))
+
+    # 限时挑战按钮
+    if btn_time_challenge is not None:
+        is_hover_tc = btn_time_challenge.collidepoint(mouse_pos)
+        if is_hover_tc:
+            glow_tc = pygame.Surface((btn_time_challenge.width + 16, btn_time_challenge.height + 16), pygame.SRCALPHA)
+            pygame.draw.rect(glow_tc, (*ORANGE_NEON, 50), glow_tc.get_rect(), border_radius=16)
+            screen.blit(glow_tc, (btn_time_challenge.x - 8, btn_time_challenge.y - 8))
+        tc_bg = create_gradient_surface(btn_time_challenge.width, btn_time_challenge.height,
+            (min(255, ORANGE_NEON[0]+30), min(255, ORANGE_NEON[1]+30), min(255, ORANGE_NEON[2]+30)) if is_hover_tc else (50, 40, 15),
+            ORANGE_NEON if is_hover_tc else (40, 30, 10), vertical=True)
+        screen.blit(tc_bg, (btn_time_challenge.x, btn_time_challenge.y))
+        pygame.draw.rect(screen, WHITE if is_hover_tc else ORANGE_NEON, btn_time_challenge,
+                         3 if is_hover_tc else 2, border_radius=12)
+        t_tc = font_medium.render("⏱️ 限时挑战", True, WHITE)
+        t_tc_sub = font_small.render("(60秒 · 极限进球 · 排行榜)", True, (180, 170, 120))
+        screen.blit(t_tc, t_tc.get_rect(center=(btn_time_challenge.centerx, btn_time_challenge.centery - 12)))
+        screen.blit(t_tc_sub, t_tc_sub.get_rect(center=(btn_time_challenge.centerx, btn_time_challenge.centery + 15)))
+
+    # 锦标赛按钮
+    if btn_tournament is not None:
+        is_hover_t = btn_tournament.collidepoint(mouse_pos)
+        if is_hover_t:
+            glow_t = pygame.Surface((btn_tournament.width + 16, btn_tournament.height + 16), pygame.SRCALPHA)
+            pygame.draw.rect(glow_t, (*PURPLE_NEON, 50), glow_t.get_rect(), border_radius=16)
+            screen.blit(glow_t, (btn_tournament.x - 8, btn_tournament.y - 8))
+        t_bg = create_gradient_surface(btn_tournament.width, btn_tournament.height,
+            (min(255, PURPLE_NEON[0]+30), min(255, PURPLE_NEON[1]+30), min(255, PURPLE_NEON[2]+30)) if is_hover_t else (50, 40, 55),
+            PURPLE_NEON if is_hover_t else (35, 25, 40), vertical=True)
+        screen.blit(t_bg, (btn_tournament.x, btn_tournament.y))
+        pygame.draw.rect(screen, WHITE if is_hover_t else PURPLE_NEON, btn_tournament,
+                         3 if is_hover_t else 2, border_radius=12)
+        t_t = font_medium.render("🏆 锦标赛", True, WHITE)
+        t_t_sub = font_small.render("(8队单淘汰 · 争夺冠军)", True, (180, 170, 200))
+        screen.blit(t_t, t_t.get_rect(center=(btn_tournament.centerx, btn_tournament.centery - 12)))
+        screen.blit(t_t_sub, t_t_sub.get_rect(center=(btn_tournament.centerx, btn_tournament.centery + 15)))
 
     # 返回按钮
     is_hover_back = btn_back.collidepoint(mouse_pos)
@@ -732,15 +828,12 @@ def draw_training_menu(screen, font_large, font_medium, font_small,
         t2 = font_small.render(desc, True, SILVER_TEAM)
         screen.blit(t2, t2.get_rect(center=(btn.centerx, btn.centery + 12)))
         
-        # 最佳记录
+        # 最佳记录 + 解锁标记（同一行避免溢出按钮边界）
         best_text = f"最佳: {training_best[mode]}"
+        if training_unlocks[mode]:
+            best_text += f"  ✓ {unlock}"
         best_surf = font_small.render(best_text, True, GOLD_TEAM)
         screen.blit(best_surf, best_surf.get_rect(center=(btn.centerx, btn.centery + 30)))
-        
-        # 解锁标记
-        if training_unlocks[mode]:
-            unlock_surf = font_small.render(f"✓ {unlock}", True, GREEN_NEON)
-            screen.blit(unlock_surf, unlock_surf.get_rect(center=(btn.centerx, btn.centery + 55)))
     
     # 返回按钮
     is_hover_back = btn_back_training.collidepoint(mouse_pos)
@@ -756,12 +849,15 @@ def draw_training_menu(screen, font_large, font_medium, font_small,
 def draw_setup_screen(screen, font_large, font_medium, font_small,
                       team_name_left, team_name_right, color_left, color_right,
                       team_left_idx, team_right_idx, team_logos, team_logos_real,
-                      two_player, ai_difficulty,
-                      box_l, box_r, logo_btn_l, logo_btn_r, rect_input_l, rect_input_r,
-                      color_rects_l, color_rects_r, random_btn_l, random_btn_r,
-                      btn_back_setup, btn_enter_game, active_input_box,
+                      two_player, ai_difficulty, ai_personality='balanced',
+                      box_l=None, box_r=None, logo_btn_l=None, logo_btn_r=None,
+                      rect_input_l=None, rect_input_r=None,
+                      color_rects_l=None, color_rects_r=None, random_btn_l=None, random_btn_r=None,
+                      btn_back_setup=None, btn_enter_game=None, active_input_box=1,
                       show_team_picker=None, team_pick_rects=None, close_picker_btn=None,
-                      clear_pick_btn=None, custom_logo_btn=None):
+                      clear_pick_btn=None, custom_logo_btn=None,
+                      btn_pers_aggressive=None, btn_pers_balanced=None, btn_pers_defensive=None,
+                      team_attributes_left=None, team_attributes_right=None):
     """绘制球队配置界面"""
     bg = create_gradient_surface(SCREEN_WIDTH, SCREEN_HEIGHT, (5, 8, 18), (20, 28, 48), vertical=True)
     screen.blit(bg, (0, 0))
@@ -912,7 +1008,54 @@ def draw_setup_screen(screen, font_large, font_medium, font_small,
     pygame.draw.rect(screen, WHITE if is_hover_random_r else (110, 70, 70), random_btn_r, 2, border_radius=10)
     random_text_r = font_small.render("🎲 随机选择豪门球队", True, WHITE)
     screen.blit(random_text_r, random_text_r.get_rect(center=random_btn_r.center))
-    
+
+    # ========== AI 战术人格选择（仅单人模式） ==========
+    if not two_player and btn_pers_aggressive is not None:
+        from player import AI_PERSONALITY
+        pers_label = font_small.render("🧠 AI战术风格", True, GOLD_TEAM)
+        screen.blit(pers_label, (box_r.x + 25, box_r.y + 253))
+
+        personalities = [
+            (btn_pers_aggressive, 'aggressive', AI_PERSONALITY['aggressive']),
+            (btn_pers_balanced, 'balanced', AI_PERSONALITY['balanced']),
+            (btn_pers_defensive, 'defensive', AI_PERSONALITY['defensive']),
+        ]
+        for btn, key, pdata in personalities:
+            is_selected = (ai_personality == key)
+            is_hover = btn.collidepoint(mouse_pos)
+
+            # 高亮选中/悬停
+            if is_selected or is_hover:
+                glow = pygame.Surface((btn.width + 6, btn.height + 6), pygame.SRCALPHA)
+                glow_color = RED_TEAM if key == 'aggressive' else (YELLOW_NEON if key == 'balanced' else BLUE_TEAM)
+                pygame.draw.rect(glow, (*glow_color, 50), glow.get_rect(), border_radius=8)
+                screen.blit(glow, (btn.x - 3, btn.y - 3))
+
+            # 按钮背景
+            if is_selected:
+                bg_color = (50, 35, 25) if key == 'aggressive' else ((45, 45, 25) if key == 'balanced' else (25, 30, 50))
+                border_color = RED_TEAM if key == 'aggressive' else (YELLOW_NEON if key == 'balanced' else BLUE_TEAM)
+            else:
+                bg_color = (35, 38, 50)
+                border_color = (70, 75, 90)
+
+            btn_bg = create_gradient_surface(btn.width, btn.height, bg_color,
+                (max(0, bg_color[0]-15), max(0, bg_color[1]-15), max(0, bg_color[2]-15)), vertical=True)
+            screen.blit(btn_bg, (btn.x, btn.y))
+            pygame.draw.rect(screen, border_color, btn, 2 if is_selected else 1, border_radius=8)
+
+            # 图标 + 名称
+            pers_text = font_small.render(f"{pdata['icon']} {pdata['name']}", True, WHITE)
+            screen.blit(pers_text, pers_text.get_rect(center=btn.center))
+
+    # ========== 左右面板雷达图（底部） ==========
+    if team_attributes_left is not None:
+        draw_attribute_radar(screen, box_l.x + box_l.width - 55, box_l.y + box_l.height - 55, 22,
+                             team_attributes_left, color_left, font_small)
+    if team_attributes_right is not None:
+        draw_attribute_radar(screen, box_r.x + box_r.width - 55, box_r.y + box_r.height - 55, 22,
+                             team_attributes_right, color_right, font_small)
+
     # ========== 球队选择弹窗 ==========
     if show_team_picker is not None and team_pick_rects is not None:
         draw_team_picker(screen, font_large, font_medium, font_small, 
@@ -955,7 +1098,8 @@ def draw_team_picker(screen, font_large, font_medium, font_small,
     overlay.fill((0, 0, 0, 180))
     screen.blit(overlay, (0, 0))
     
-    picker_rect = pygame.Rect(120, 70, 760, 480)
+    pw, ph = fit_panel(760, 480)
+    picker_rect = pygame.Rect(120, 70, pw, ph)
     picker_bg = create_gradient_surface(picker_rect.width, picker_rect.height, (25, 30, 50), (35, 45, 70), vertical=True)
     screen.blit(picker_bg, (picker_rect.x, picker_rect.y))
     pygame.draw.rect(screen, GOLD_TEAM, picker_rect, 3, border_radius=20)
@@ -1003,6 +1147,23 @@ def draw_team_picker(screen, font_large, font_medium, font_small,
         name_surf = font_small.render(TEAMS_DATA[idx]['name'], True, WHITE)
         screen.blit(name_surf, name_surf.get_rect(center=(rect.centerx, rect.bottom - 12)))
     
+    # 悬停球队属性预览（弹窗底部）
+    hovered_idx = None
+    for rect, idx in team_pick_rects:
+        if rect.collidepoint(mouse_pos):
+            hovered_idx = idx
+            break
+    if hovered_idx is not None and 'attributes' in TEAMS_DATA[hovered_idx]:
+        preview_attrs = TEAMS_DATA[hovered_idx]['attributes']
+        preview_color = TEAMS_DATA[hovered_idx]['color']
+        preview_x = picker_rect.centerx
+        preview_y = picker_rect.bottom - 75
+        # 小雷达图
+        draw_attribute_radar(screen, preview_x, preview_y, 28, preview_attrs, preview_color, font_small)
+        # 球队名标签
+        name_label = font_small.render(TEAMS_DATA[hovered_idx]['name'], True, GOLD_TEAM)
+        screen.blit(name_label, name_label.get_rect(center=(preview_x, preview_y - 38)))
+
     # 关闭按钮
     is_hover_close = close_picker_btn.collidepoint(mouse_pos)
     pygame.draw.circle(screen, (200, 60, 60) if is_hover_close else (150, 50, 50), close_picker_btn.center, 20)
@@ -1031,7 +1192,7 @@ def draw_team_picker(screen, font_large, font_medium, font_small,
     screen.blit(custom_text, custom_text.get_rect(center=custom_logo_btn.center))
 
 
-def draw_menu(screen, font_title, font_medium, font_small, btn_start, btn_mode, btn_training, btn_help, btn_settings, menu_particles, skip_background=False, slider_rects=None, slider_volumes=None):
+def draw_menu(screen, font_title, font_medium, font_small, btn_start, btn_mode, btn_training, btn_tutorial, btn_help, btn_save_load=None, btn_settings=None, btn_volume=None, menu_particles=None, skip_background=False, volume_expanded=False, slider_rects=None, slider_volumes=None):
     """绘制主菜单"""
     if not skip_background:
         # 多层渐变背景
@@ -1082,8 +1243,12 @@ def draw_menu(screen, font_title, font_medium, font_small, btn_start, btn_mode, 
         (btn_start, "▶ 开始比赛", BLUE_TEAM),
         (btn_mode, "⚙️ 模式选择", PURPLE_NEON),
         (btn_training, "🏋️ 训练模式", GREEN_NEON),
+        (btn_tutorial, "📖 新手教程", GREEN_NEON),
         (btn_help, "❓ 操作说明", ORANGE_NEON),
+        (btn_save_load, "💾 加载存档", SILVER_TEAM),
     ]
+    # 过滤掉为 None 的按钮（向后兼容旧调用）
+    buttons = [(b, l, c) for b, l, c in buttons if b is not None]
     
     for btn, label, color in buttons:
         is_hover = btn.collidepoint(mouse_pos)
@@ -1132,14 +1297,41 @@ def draw_menu(screen, font_title, font_medium, font_small, btn_start, btn_mode, 
     gear_text = font_medium.render("⚙", True, WHITE)
     screen.blit(gear_text, gear_text.get_rect(center=btn_settings.center))
 
-    # 音量滑块
-    if slider_rects is not None and slider_volumes is not None:
-        slider_labels = [('BGM', GOLD_TEAM), ('SFX', SILVER_TEAM), ('MASTER', (150, 160, 180))]
+    # 音量按钮 — 主菜单右上角（设置按钮下方）
+    is_hover_vol = btn_volume.collidepoint(mouse_pos)
+    if is_hover_vol:
+        glow_v = pygame.Surface((btn_volume.width + 16, btn_volume.height + 16), pygame.SRCALPHA)
+        pygame.draw.rect(glow_v, (*GOLD_TEAM, 50), glow_v.get_rect(), border_radius=16)
+        screen.blit(glow_v, (btn_volume.x - 8, btn_volume.y - 8))
+    v_bg = create_gradient_surface(btn_volume.width, btn_volume.height,
+        (min(255, GOLD_TEAM[0]+40), min(255, GOLD_TEAM[1]+40), min(255, GOLD_TEAM[2]+40)) if (is_hover_vol or volume_expanded) else (30, 40, 55),
+        GOLD_TEAM if (is_hover_vol or volume_expanded) else (20, 30, 45), vertical=True)
+    screen.blit(v_bg, (btn_volume.x, btn_volume.y))
+    pygame.draw.rect(screen, WHITE if (is_hover_vol or volume_expanded) else GOLD_TEAM, btn_volume,
+                     3 if (is_hover_vol or volume_expanded) else 2, border_radius=14)
+    # 扬声器图标
+    vol_icon = font_medium.render("🔊", True, WHITE)
+    screen.blit(vol_icon, vol_icon.get_rect(center=btn_volume.center))
+
+    # 音量面板（展开时显示）
+    if volume_expanded and slider_rects is not None and slider_volumes is not None:
+        panel_rect = pygame.Rect(SCREEN_WIDTH - 320, 72, 300, 140)
+        # 面板背景
+        panel_bg = pygame.Surface((panel_rect.width, panel_rect.height), pygame.SRCALPHA)
+        panel_bg.fill((15, 20, 35, 235))
+        pygame.draw.rect(panel_bg, (*GOLD_TEAM, 100), panel_bg.get_rect(), 2, border_radius=12)
+        screen.blit(panel_bg, (panel_rect.x, panel_rect.y))
+
+        # 面板标题
+        panel_title = font_small.render("🔊 音量控制", True, GOLD_TEAM)
+        screen.blit(panel_title, (panel_rect.x + 15, panel_rect.y + 8))
+
+        slider_labels = [('BGM', GOLD_TEAM), ('SFX', SILVER_TEAM), ('主音量', (150, 160, 180))]
         for i, (rect, (label, label_color)) in enumerate(zip(slider_rects, slider_labels)):
             vol = slider_volumes[i]
             # 标签
             lbl = font_small.render(label, True, label_color)
-            screen.blit(lbl, (rect.x - 50, rect.y - 6))
+            screen.blit(lbl, (rect.x - 55, rect.y - 3))
 
             # 轨道背景
             track_rect = pygame.Rect(rect.x, rect.y + rect.height // 2 - 2, rect.width, 4)
@@ -1148,7 +1340,7 @@ def draw_menu(screen, font_title, font_medium, font_small, btn_start, btn_mode, 
             # 已填充部分
             filled_w = int(rect.width * vol)
             if filled_w > 0:
-                fill_color = (60, 140, 220) if label == 'MASTER' else (
+                fill_color = (60, 140, 220) if label == '主音量' else (
                     GOLD_TEAM if label == 'BGM' else SILVER_TEAM)
                 fill_rect = pygame.Rect(rect.x, rect.y + rect.height // 2 - 2, filled_w, 4)
                 pygame.draw.rect(screen, fill_color, fill_rect, border_radius=2)
@@ -1167,10 +1359,10 @@ def draw_menu(screen, font_title, font_medium, font_small, btn_start, btn_mode, 
 
             # 百分比数字
             pct = font_small.render(f"{int(vol * 100)}%", True, (180, 190, 200))
-            screen.blit(pct, (rect.right + 10, rect.y - 6))
+            screen.blit(pct, (rect.right + 10, rect.y - 5))
 
     # 底部版权信息
-    ver = font_small.render("© 2024 Football Super League | v2.1", True, (80, 90, 110))
+    ver = font_small.render("© 2024 Football Super League | v3.0", True, (80, 90, 110))
     screen.blit(ver, ver.get_rect(bottomright=(SCREEN_WIDTH - 20, SCREEN_HEIGHT - 15)))
 
 
@@ -1235,8 +1427,8 @@ def draw_stats_screen(screen, font_large, font_medium, font_small,
     overlay.fill((0, 0, 0, 180))
     screen.blit(overlay, (0, 0))
     
-    # 主面板
-    panel_w, panel_h = 850, 520
+    # 主面板（自动适配较小分辨率）
+    panel_w, panel_h = fit_panel(850, 520)
     panel_x = CENTER_X - panel_w // 2
     panel_y = CENTER_Y - panel_h // 2
     
@@ -1249,7 +1441,7 @@ def draw_stats_screen(screen, font_large, font_medium, font_small,
     screen.blit(title, title.get_rect(center=(CENTER_X, panel_y + 35)))
     
     # 比分显示
-    score_font = pygame.font.SysFont("Impact", 52)
+    score_font, _ = get_safe_font("Impact", 52)
     score_text = f"{score_left} : {score_right}"
     score_surf = score_font.render(score_text, True, WHITE)
     screen.blit(score_surf, score_surf.get_rect(center=(CENTER_X, panel_y + 100)))
@@ -1320,13 +1512,33 @@ def draw_stats_screen(screen, font_large, font_medium, font_small,
     screen.blit(grade_r_surf, grade_r_rect)
     rating_r_surf = font_small.render(f"评分: {rating_r:.1f}", True, SILVER_TEAM)
     screen.blit(rating_r_surf, (grade_r_rect.right - rating_r_surf.get_width() - 15, logo_r_y + 48))
+
+    # ---- 球员属性雷达图 ----
+    radar_radius = 55
+    radar_y = logo_y + logo_size + 80
+    # 左侧球员雷达图
+    if hasattr(player1, 'attributes') and player1.attributes:
+        draw_attribute_radar(screen, left_x + logo_size // 2, radar_y,
+                            radar_radius, player1.attributes, color_left, font_small)
+    # 右侧球员雷达图
+    if hasattr(player2, 'attributes') and player2.attributes:
+        draw_attribute_radar(screen, right_x + logo_size // 2, radar_y,
+                            radar_radius, player2.attributes, color_right, font_small)
+
+    # 雷达图下方的属性标签
+    radar_label_y = radar_y + radar_radius + 22
+    rl_surf = font_small.render("六维属性", True, (120, 130, 150))
+    screen.blit(rl_surf, rl_surf.get_rect(center=(left_x + logo_size // 2, radar_label_y)))
+    rr_surf = font_small.render("六维属性", True, (120, 130, 150))
+    screen.blit(rr_surf, rr_surf.get_rect(center=(right_x + logo_size // 2, radar_label_y)))
+
+    # 分割线（放在雷达图下方）
+    divider_y = radar_label_y + 18
+    pygame.draw.line(screen, (80, 100, 140), (panel_x + 30, divider_y),
+                    (panel_x + panel_w - 30, divider_y), 2)
     
-    # 分割线
-    pygame.draw.line(screen, (80, 100, 140), (panel_x + 30, logo_y + logo_size + 20), 
-                    (panel_x + panel_w - 30, logo_y + logo_size + 20), 2)
-    
-    # 统计数据面板
-    stats_y = logo_y + logo_size + 35
+    # 统计数据面板（放在雷达图下方）
+    stats_y = divider_y + 12
     
     # 计算控球率
     total_possession = (possession_time[0] if possession_time else 0) + (possession_time[1] if possession_time else 0)
@@ -1408,6 +1620,9 @@ def draw_stats_screen(screen, font_large, font_medium, font_small,
     
     # 底部装饰线
     pygame.draw.line(screen, (60, 80, 100), (20, SCREEN_HEIGHT - 50), (SCREEN_WIDTH - 20, SCREEN_HEIGHT - 50), 1)
+
+    # 返回按钮 rects 供事件处理使用
+    return btn_menu, btn_restart
 
 
 # ============================================================
@@ -1667,8 +1882,9 @@ def draw_settings_screen(screen, font_large, font_medium, font_small,
         is_hover = rect.collidepoint(mouse_pos)
         _draw_tab_button(screen, font_small, rect, tab_label, is_active, is_hover)
 
-    # 内容面板
-    panel_rect = pygame.Rect(80, 130, 840, 440)
+    # 内容面板（自动适配较小分辨率）
+    pw, ph = fit_panel(840, 440)
+    panel_rect = pygame.Rect(80, 130, pw, ph)
     panel_bg = pygame.Surface((panel_rect.width, panel_rect.height), pygame.SRCALPHA)
     panel_bg.fill((20, 25, 40, 230))
     screen.blit(panel_bg, (panel_rect.x, panel_rect.y))
@@ -1699,3 +1915,494 @@ def draw_settings_screen(screen, font_large, font_medium, font_small,
     pygame.draw.rect(screen, WHITE if is_hover_back else BLUE_TEAM, btn_back, 2, border_radius=12)
     t = font_medium.render("← 返回", True, WHITE)
     screen.blit(t, t.get_rect(center=btn_back.center))
+
+
+# ============================================================
+#  球员属性雷达图
+# ============================================================
+
+def draw_attribute_radar(screen, center_x, center_y, radius, attributes, color, font_small):
+    """绘制六维属性雷达图（蛛网图）
+
+    Args:
+        screen: pygame surface
+        center_x, center_y: 雷达图中心坐标
+        radius: 最大半径
+        attributes: dict with keys 'speed','shoot','pass','dribble','stamina','defense' (0-100)
+        color: 填充颜色 (R,G,B)
+        font_small: 标签字体
+    """
+    axes = [
+        ('speed', '速度', 90),       # (key, label, angle_degrees from top)
+        ('shoot', '射门', 150),
+        ('pass', '传球', 210),
+        ('dribble', '盘带', 270),
+        ('stamina', '体力', 330),
+        ('defense', '防守', 30),
+    ]
+
+    n = len(axes)
+    points = []
+
+    # 计算六个顶点的坐标
+    for key, label, angle_deg in axes:
+        val = attributes.get(key, 50) / 100.0
+        angle = math.radians(angle_deg - 90)  # -90 so 90° points up
+        r = radius * val
+        px = center_x + math.cos(angle) * r
+        py = center_y + math.sin(angle) * r
+        points.append((px, py, key, label, angle, val))
+
+    # ---- 绘制背景网格 ----
+    grid_levels = [0.25, 0.5, 0.75, 1.0]
+    grid_colors = [
+        (40, 50, 70, 60),
+        (50, 60, 85, 80),
+        (60, 70, 100, 100),
+        (80, 90, 130, 140),
+    ]
+    for level, gcol in zip(grid_levels, grid_colors):
+        grid_pts = []
+        for key, label, angle_deg in axes:
+            angle = math.radians(angle_deg - 90)
+            r = radius * level
+            grid_pts.append((center_x + math.cos(angle) * r,
+                           center_y + math.sin(angle) * r))
+        if len(grid_pts) >= 3:
+            s = pygame.Surface((radius * 2 + 20, radius * 2 + 20), pygame.SRCALPHA)
+            offset_x = center_x - radius - 10
+            offset_y = center_y - radius - 10
+            adj_pts = [(x - offset_x, y - offset_y) for x, y in grid_pts]
+            pygame.draw.polygon(s, gcol, adj_pts)
+            # 用线段逼近多边形边框
+            for i in range(len(adj_pts)):
+                pygame.draw.line(s, (*gcol[:3], min(255, gcol[3] + 40)),
+                               adj_pts[i], adj_pts[(i + 1) % len(adj_pts)], 1)
+            screen.blit(s, (offset_x, offset_y))
+
+    # ---- 绘制轴线 ----
+    for key, label, angle_deg in axes:
+        angle = math.radians(angle_deg - 90)
+        ex = center_x + math.cos(angle) * radius
+        ey = center_y + math.sin(angle) * radius
+        # 使用不带 alpha 的暗色绘制轴线（避免 RGBA 直接绘制到普通屏幕）
+        pygame.draw.line(screen, (50, 60, 80), (center_x, center_y), (ex, ey), 1)
+
+        # 轴标签
+        label_surf = font_small.render(label, True, SILVER_TEAM)
+        label_r = label_surf.get_rect(center=(ex + math.cos(angle) * 20,
+                                               ey + math.sin(angle) * 20))
+        screen.blit(label_surf, label_r)
+
+        # 刻度标记 (0, 25, 50, 75, 100)
+        for pct in [0.25, 0.5, 0.75, 1.0]:
+            tx = center_x + math.cos(angle) * radius * pct
+            ty = center_y + math.sin(angle) * radius * pct
+            # 小刻度点
+            s = pygame.Surface((4, 4), pygame.SRCALPHA)
+            s.fill((80, 90, 110, 80))
+            screen.blit(s, (tx - 2, ty - 2))
+
+    # ---- 绘制数据多边形 ----
+    data_pts = [(px, py) for px, py, _, _, _, _ in points]
+    if len(data_pts) >= 3:
+        poly_surf = pygame.Surface((radius * 2 + 20, radius * 2 + 20), pygame.SRCALPHA)
+        offset_x = center_x - radius - 10
+        offset_y = center_y - radius - 10
+        adj_pts = [(x - offset_x, y - offset_y) for x, y in data_pts]
+
+        # 半透明填充
+        pygame.draw.polygon(poly_surf, (*color, 80), adj_pts)
+        # 边框
+        for i in range(len(adj_pts)):
+            pygame.draw.line(poly_surf, (*color, 220),
+                           adj_pts[i], adj_pts[(i + 1) % len(adj_pts)], 2)
+        screen.blit(poly_surf, (offset_x, offset_y))
+
+    # ---- 绘制数据点 ----
+    for px, py, _, _, _, _ in points:
+        draw_glow_circle(screen, int(px), int(py), 3, color, 8)
+
+    # ---- 中心点 ----
+    pygame.draw.circle(screen, (100, 110, 130), (center_x, center_y), 4)
+
+    # ---- 数值标注 ----
+    for px, py, key, label, angle, val in points:
+        val_text = font_small.render(str(int(val * 100)), True, WHITE)
+        # 标注位置：数据点外侧
+        tx = px + math.cos(angle) * 14
+        ty = py + math.sin(angle) * 14
+        screen.blit(val_text, val_text.get_rect(center=(tx, ty)))
+
+
+# ============================================================
+#  锦标赛 UI
+# ============================================================
+
+def draw_tournament_bracket(screen, font_large, font_medium, font_small, tournament, team_logos, player_team_name, player_color):
+    """绘制锦标赛对阵表"""
+    bg = create_gradient_surface(SCREEN_WIDTH, SCREEN_HEIGHT, (5, 8, 18), (20, 28, 48), vertical=True)
+    screen.blit(bg, (0, 0))
+
+    title = font_large.render("🏆 锦标赛 · " + tournament.get_match_status_text(), True, GOLD_TEAM)
+    screen.blit(title, title.get_rect(center=(CENTER_X, 50)))
+
+    mouse_pos = pygame.mouse.get_pos()
+    teams = tournament.teams
+    bracket = tournament.bracket
+    match_results = tournament.match_results
+    player_idx = tournament.player_team_idx
+
+    round_results = {0: {}, 1: {}, 2: {}}
+    for r in match_results:
+        rnd = r["round"]
+        t1, t2 = r["team1_idx"], r["team2_idx"]
+        round_results[rnd][(min(t1, t2), max(t1, t2))] = r
+
+    team_y_start = 120
+    team_spacing = 55
+    for i, team in enumerate(teams):
+        y = team_y_start + i * team_spacing
+        is_player = (i == player_idx)
+        color = team.get("color", WHITE)
+        bar = pygame.Surface((140, 45), pygame.SRCALPHA)
+        bar.fill((*color, 60 if not is_player else 100))
+        screen.blit(bar, (40, y))
+        pygame.draw.rect(screen, GOLD_TEAM if is_player else color, (40, y, 140, 45), 2 if is_player else 1, border_radius=8)
+        logo_idx = tournament.get_team_logo_idx(i)
+        if logo_idx is not None and team_logos and 0 <= logo_idx < len(team_logos):
+            logo = pygame.transform.scale(team_logos[logo_idx], (32, 32))
+            screen.blit(logo, (48, y + 6))
+        else:
+            pygame.draw.circle(screen, color, (64, y + 22), 14)
+        name_text = font_small.render(team["name"][:4], True, WHITE)
+        screen.blit(name_text, (88, y + 14))
+
+    if tournament.round <= 2 and bracket:
+        panel = create_gradient_surface(420, 320, (20, 25, 45, 240), (35, 45, 70, 240), vertical=True)
+        screen.blit(panel, (CENTER_X - 210, 110))
+        pygame.draw.rect(screen, GOLD_TEAM, (CENTER_X - 210, 110, 420, 320), 3, border_radius=18)
+        status_text = font_medium.render(tournament.get_match_status_text(), True, GOLD_TEAM)
+        screen.blit(status_text, status_text.get_rect(center=(CENTER_X, 140)))
+        y_offset = 180
+        for t1, t2 in bracket:
+            team1 = teams[t1]
+            team2 = teams[t2]
+            is_player_match = (t1 == player_idx or t2 == player_idx)
+            match_h = 50
+            match_bg = pygame.Surface((380, match_h), pygame.SRCALPHA)
+            match_bg.fill((*GOLD_TEAM, 30) if is_player_match else (40, 50, 70, 180))
+            screen.blit(match_bg, (CENTER_X - 190, y_offset))
+            pygame.draw.rect(screen, GOLD_TEAM if is_player_match else (80, 90, 110), (CENTER_X - 190, y_offset, 380, match_h), 2, border_radius=10)
+            c1 = team1.get("color", WHITE)
+            pygame.draw.circle(screen, c1, (CENTER_X - 160, y_offset + 25), 14)
+            n1 = font_small.render(team1["name"][:6], True, WHITE)
+            screen.blit(n1, (CENTER_X - 140, y_offset + 16))
+            vs = font_small.render("VS", True, GOLD_TEAM)
+            screen.blit(vs, vs.get_rect(center=(CENTER_X, y_offset + 25)))
+            c2 = team2.get("color", WHITE)
+            pygame.draw.circle(screen, c2, (CENTER_X + 160, y_offset + 25), 14)
+            n2 = font_small.render(team2["name"][:6], True, WHITE)
+            n2_r = n2.get_rect(right=CENTER_X + 190)
+            n2_r.y = y_offset + 16
+            screen.blit(n2, n2_r)
+            key = (min(t1, t2), max(t1, t2))
+            if key in round_results.get(tournament.round, {}):
+                r = round_results[tournament.round][key]
+                score = font_medium.render(f"{r['team1_goals']} - {r['team2_goals']}", True, GOLD_TEAM)
+                screen.blit(score, score.get_rect(center=(CENTER_X, y_offset + 25)))
+            y_offset += 65
+
+    btn_w, btn_h = 220, 55
+    btn_start = pygame.Rect(CENTER_X - btn_w // 2, SCREEN_HEIGHT - 130, btn_w, btn_h)
+    btn_menu = pygame.Rect(CENTER_X - btn_w // 2, SCREEN_HEIGHT - 65, btn_w, btn_h)
+
+    is_hover_start = btn_start.collidepoint(mouse_pos)
+    if tournament.is_player_match_next():
+        start_bg = create_gradient_surface(btn_w, btn_h,
+            (min(255, GOLD_TEAM[0]+40), min(255, GOLD_TEAM[1]+40), 20) if is_hover_start else (40, 55, 85),
+            GOLD_TEAM if is_hover_start else (25, 40, 70), vertical=True)
+        screen.blit(start_bg, btn_start.topleft)
+        pygame.draw.rect(screen, WHITE if is_hover_start else GOLD_TEAM, btn_start, 3 if is_hover_start else 2, border_radius=16)
+        t_start = font_medium.render("⚽ 开始比赛", True, WHITE)
+        screen.blit(t_start, t_start.get_rect(center=btn_start.center))
+    else:
+        done_bg = create_gradient_surface(btn_w, btn_h, (45, 55, 75), (35, 45, 65), vertical=True)
+        screen.blit(done_bg, btn_start.topleft)
+        pygame.draw.rect(screen, (80, 90, 110), btn_start, 2, border_radius=16)
+        t_done = font_medium.render("已结束" if tournament.is_finished() else "进行中", True, SILVER_TEAM)
+        screen.blit(t_done, t_done.get_rect(center=btn_start.center))
+
+    is_hover_menu = btn_menu.collidepoint(mouse_pos)
+    menu_bg = create_gradient_surface(btn_w, btn_h,
+        (70, 80, 100) if is_hover_menu else (50, 60, 80),
+        (50, 60, 80) if is_hover_menu else (35, 45, 65), vertical=True)
+    screen.blit(menu_bg, btn_menu.topleft)
+    pygame.draw.rect(screen, WHITE if is_hover_menu else (80, 90, 110), btn_menu, 2, border_radius=12)
+    t_menu = font_medium.render("返回主菜单", True, WHITE)
+    screen.blit(t_menu, t_menu.get_rect(center=btn_menu.center))
+
+    return btn_start, btn_menu
+
+
+def draw_tournament_match_end(screen, font_large, font_medium, font_small, score_left, score_right,
+                              team_name_left, team_name_right, color_left, color_right,
+                              round_text, is_finished):
+    """绘制锦标赛单场比赛结束画面"""
+    overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+    overlay.fill((0, 0, 0, 180))
+    screen.blit(overlay, (0, 0))
+
+    mouse_pos = pygame.mouse.get_pos()
+    panel_w, panel_h = 500, 360
+    px = CENTER_X - panel_w // 2
+    py = CENTER_Y - panel_h // 2
+
+    panel = create_gradient_surface(panel_w, panel_h, (20, 25, 45, 240), (35, 45, 70, 240), vertical=True)
+    screen.blit(panel, (px, py))
+    pygame.draw.rect(screen, GOLD_TEAM, (px, py, panel_w, panel_h), 3, border_radius=20)
+
+    round_surf = font_medium.render(round_text, True, GOLD_TEAM)
+    screen.blit(round_surf, round_surf.get_rect(center=(CENTER_X, py + 45)))
+
+    score_surf = font_large.render(f"{score_left} - {score_right}", True, WHITE)
+    screen.blit(score_surf, score_surf.get_rect(center=(CENTER_X, py + 110)))
+
+    name_l = font_medium.render(team_name_left[:10], True, color_left)
+    screen.blit(name_l, name_l.get_rect(center=(CENTER_X - 120, py + 160)))
+    name_r = font_medium.render(team_name_right[:10], True, color_right)
+    screen.blit(name_r, name_r.get_rect(center=(CENTER_X + 120, py + 160)))
+
+    if is_finished:
+        result_text = "🏆 夺得冠军！"
+        result_color = GOLD_TEAM
+    elif score_left > score_right:
+        result_text = "✅ 晋级下一轮！"
+        result_color = GREEN_NEON
+    else:
+        result_text = "❌ 遗憾止步..."
+        result_color = RED_TEAM
+
+    result_surf = font_medium.render(result_text, True, result_color)
+    screen.blit(result_surf, result_surf.get_rect(center=(CENTER_X, py + 210)))
+
+    btn_w, btn_h = 180, 50
+    btn_next = pygame.Rect(CENTER_X - btn_w - 20, py + 270, btn_w, btn_h)
+    btn_menu = pygame.Rect(CENTER_X + 20, py + 270, btn_w, btn_h)
+
+    is_hover_next = btn_next.collidepoint(mouse_pos)
+    next_bg = create_gradient_surface(btn_w, btn_h,
+        (min(255, GOLD_TEAM[0]+40), min(255, GOLD_TEAM[1]+40), 20) if is_hover_next else (40, 55, 85),
+        GOLD_TEAM if is_hover_next else (25, 40, 70), vertical=True)
+    screen.blit(next_bg, btn_next.topleft)
+    pygame.draw.rect(screen, WHITE if is_hover_next else GOLD_TEAM, btn_next, 3 if is_hover_next else 2, border_radius=14)
+    t_next = font_medium.render("🏆 颁奖" if is_finished else "下一轮", True, WHITE)
+    screen.blit(t_next, t_next.get_rect(center=btn_next.center))
+
+    is_hover_menu = btn_menu.collidepoint(mouse_pos)
+    menu_bg = create_gradient_surface(btn_w, btn_h,
+        (70, 80, 100) if is_hover_menu else (50, 60, 80),
+        (50, 60, 80) if is_hover_menu else (35, 45, 65), vertical=True)
+    screen.blit(menu_bg, btn_menu.topleft)
+    pygame.draw.rect(screen, WHITE if is_hover_menu else (80, 90, 110), btn_menu, 2, border_radius=12)
+    t_menu = font_medium.render("主菜单", True, WHITE)
+    screen.blit(t_menu, t_menu.get_rect(center=btn_menu.center))
+
+    return btn_next, btn_menu
+
+
+def draw_tournament_award(screen, font_large, font_medium, font_small, champion_team, champion_logo, color, particles, timer):
+    """绘制锦标赛冠军颁奖画面"""
+    bg = create_gradient_surface(SCREEN_WIDTH, SCREEN_HEIGHT, (25, 15, 5), (50, 35, 15), vertical=True)
+    screen.blit(bg, (0, 0))
+
+    for p in particles:
+        p.draw(screen)
+
+    pulse = 1.0 + 0.1 * math.sin(timer * 3.0)
+    trophy_size = int(80 * pulse)
+
+    if champion_logo is not None:
+        logo_scaled = pygame.transform.scale(champion_logo, (trophy_size, trophy_size))
+        logo_rect = logo_scaled.get_rect(center=(CENTER_X, CENTER_Y - 60))
+        screen.blit(logo_scaled, logo_rect)
+    else:
+        pygame.draw.circle(screen, color, (CENTER_X, CENTER_Y - 60), trophy_size // 2)
+        pygame.draw.circle(screen, GOLD_TEAM, (CENTER_X, CENTER_Y - 60), trophy_size // 2, 4)
+
+    champ_text = font_large.render(f"🏆 {champion_team['name']} 🏆", True, GOLD_TEAM)
+    screen.blit(champ_text, champ_text.get_rect(center=(CENTER_X, CENTER_Y + 50)))
+
+    sub_text = font_medium.render("锦标赛冠军", True, WHITE)
+    screen.blit(sub_text, sub_text.get_rect(center=(CENTER_X, CENTER_Y + 100)))
+
+    if int(timer * 2) % 2 == 0:
+        hint = font_small.render("按任意键返回主菜单", True, SILVER_TEAM)
+        screen.blit(hint, hint.get_rect(center=(CENTER_X, SCREEN_HEIGHT - 40)))
+
+
+# ============================================================
+#  人格 badge 绘制
+# ============================================================
+
+def draw_personality_badge(screen, font, x, y, personality, size='small'):
+    """绘制AI战术人格badge（图标+名称）"""
+    from player import AI_PERSONALITY
+    p = AI_PERSONALITY.get(personality, AI_PERSONALITY['balanced'])
+
+    if size == 'small':
+        text = f"{p['icon']} {p['name']}"
+        surf = font.render(text, True, YELLOW_NEON)
+        bw = surf.get_width() + 16
+        bh = surf.get_height() + 8
+        bg = pygame.Surface((bw, bh), pygame.SRCALPHA)
+        bg.fill((0, 0, 0, 140))
+        pygame.draw.rect(bg, (*YELLOW_NEON, 120), bg.get_rect(), 1, border_radius=6)
+        screen.blit(bg, (x, y))
+        screen.blit(surf, (x + 8, y + 4))
+    else:
+        # 大号badge用于设置界面
+        text = f"{p['icon']} {p['name']}"
+        surf = font.render(text, True, YELLOW_NEON)
+        bw = surf.get_width() + 20
+        bh = surf.get_height() + 10
+        bg = pygame.Surface((bw, bh), pygame.SRCALPHA)
+        bg.fill((20, 25, 40, 200))
+        pygame.draw.rect(bg, (*GOLD_TEAM, 180), bg.get_rect(), 2, border_radius=8)
+        screen.blit(bg, (x, y))
+        screen.blit(surf, (x + 10, y + 5))
+
+
+# ============================================================
+#  存档/读档界面
+# ============================================================
+
+def draw_save_load_screen(screen, font_large, font_medium, font_small,
+                          mode, slot_info, autosave_info,
+                          slot_rects, btn_save, btn_load, btn_delete):
+    """绘制存档/读档界面
+
+    Args:
+        mode: 'save' 或 'load'
+        slot_info: [{exists, timestamp, summary}, ...] x3
+        autosave_info: {exists, timestamp, summary}
+        slot_rects: 3个槽位矩形
+        btn_save/btn_load/btn_delete: 按钮矩形列表
+    Returns:
+        (btn_back, btn_autosave) 按钮矩形
+    """
+    # 深色背景
+    bg = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+    bg.fill((8, 10, 22))
+    screen.blit(bg, (0, 0))
+
+    # 标题栏
+    title_bar = pygame.Surface((SCREEN_WIDTH, 60), pygame.SRCALPHA)
+    title_bar.fill((15, 20, 35, 220))
+    screen.blit(title_bar, (0, 0))
+    pygame.draw.line(screen, (50, 60, 90), (0, 60), (SCREEN_WIDTH, 60), 1)
+
+    title_text = "💾 加载游戏" if mode == 'load' else "💾 保存游戏"
+    title = font_large.render(title_text, True, GOLD_TEAM)
+    screen.blit(title, title.get_rect(center=(CENTER_X, 30)))
+
+    # 自动存档按钮（仅加载模式显示）
+    btn_autosave = None
+    if mode == 'load' and autosave_info.get("exists"):
+        btn_autosave = pygame.Rect(SCREEN_WIDTH - 180, 22, 160, 36)
+        auto_color = BLUE_TEAM
+        auto_bg = pygame.Surface((btn_autosave.width, btn_autosave.height), pygame.SRCALPHA)
+        auto_bg.fill((*auto_color, 100))
+        pygame.draw.rect(auto_bg, auto_color, auto_bg.get_rect(), 2, border_radius=8)
+        screen.blit(auto_bg, (btn_autosave.x, btn_autosave.y))
+        auto_txt = font_small.render("📂 自动存档", True, WHITE)
+        screen.blit(auto_txt, auto_txt.get_rect(center=btn_autosave.center))
+
+    # 绘制3个存档位
+    for i in range(3):
+        r = slot_rects[i]
+        info = slot_info[i]
+
+        # 槽位背景面板
+        panel = pygame.Surface((r.width, r.height), pygame.SRCALPHA)
+        panel.fill((15, 20, 35, 210))
+        border_color = (*GOLD_TEAM, 100) if info["exists"] else (60, 70, 100, 100)
+        pygame.draw.rect(panel, border_color, panel.get_rect(), 2, border_radius=12)
+        screen.blit(panel, (r.x, r.y))
+
+        # 槽位编号
+        slot_badge = pygame.Surface((50, 50), pygame.SRCALPHA)
+        badge_color = GOLD_TEAM if info["exists"] else (80, 85, 110)
+        pygame.draw.circle(slot_badge, (*badge_color, 80), (25, 25), 22)
+        pygame.draw.circle(slot_badge, badge_color, (25, 25), 22, 2)
+        screen.blit(slot_badge, (r.x + 15, r.y + (r.h - 50) // 2))
+        num_text = font_medium.render(str(i + 1), True, badge_color)
+        screen.blit(num_text, num_text.get_rect(center=(r.x + 40, r.y + r.h // 2)))
+
+        # 存档信息
+        info_x = r.x + 80
+        if info["exists"]:
+            # 时间戳
+            ts = info.get("timestamp", "")
+            ts_short = ts[:16].replace("T", " ") if ts else ""
+            ts_surf = font_small.render(f"📅 {ts_short}", True, SILVER_TEAM)
+            screen.blit(ts_surf, (info_x, r.y + 18))
+
+            # 摘要
+            summary = info.get("summary", "")
+            sum_surf = font_medium.render(summary, True, WHITE)
+            screen.blit(sum_surf, (info_x, r.y + 48))
+        else:
+            empty_text = font_medium.render("空存档位", True, (80, 85, 110))
+            screen.blit(empty_text, (info_x, r.y + r.h // 2 - empty_text.get_height() // 2))
+
+        # 操作按钮（右侧）
+        btn_x = r.right - 145
+        btn_y = r.y + (r.h - 40) // 2
+
+        if mode == 'save':
+            btn_rect = btn_save[i]
+            btn_rect.x = r.right - 145
+            btn_rect.y = r.y + (r.h - 40) // 2
+            btn_color = GREEN_NEON
+            btn_label = "💾 保存"
+        else:
+            btn_rect = btn_load[i]
+            btn_rect.x = r.right - 145
+            btn_rect.y = r.y + (r.h - 40) // 2
+            if info["exists"]:
+                btn_color = BLUE_TEAM
+                btn_label = "📂 加载"
+            else:
+                btn_color = (80, 85, 110)
+                btn_label = "——"
+
+        btn_bg = pygame.Surface((btn_rect.width, btn_rect.height), pygame.SRCALPHA)
+        btn_bg.fill((*btn_color, 160))
+        pygame.draw.rect(btn_bg, btn_color, btn_bg.get_rect(), 2, border_radius=8)
+        screen.blit(btn_bg, (btn_rect.x, btn_rect.y))
+        btn_txt = font_small.render(btn_label, True, WHITE)
+        screen.blit(btn_txt, btn_txt.get_rect(center=btn_rect.center))
+
+        # 删除按钮（仅已占用槽位显示）
+        btn_del = btn_delete[i]
+        btn_del.x = r.right - 40
+        btn_del.y = r.top + 8
+        if info["exists"]:
+            del_bg = pygame.Surface((32, 32), pygame.SRCALPHA)
+            del_bg.fill((*RED_TEAM, 120))
+            pygame.draw.rect(del_bg, RED_TEAM, del_bg.get_rect(), 1, border_radius=4)
+            screen.blit(del_bg, (btn_del.x, btn_del.y))
+            del_txt = font_small.render("✕", True, WHITE)
+            screen.blit(del_txt, del_txt.get_rect(center=btn_del.center))
+
+    # 返回按钮
+    btn_back = pygame.Rect(CENTER_X - 100, SCREEN_HEIGHT - 55, 200, 45)
+    back_bg = pygame.Surface((btn_back.width, btn_back.height), pygame.SRCALPHA)
+    back_bg.fill((30, 40, 60, 200))
+    pygame.draw.rect(back_bg, (80, 100, 140), back_bg.get_rect(), 2, border_radius=10)
+    screen.blit(back_bg, (btn_back.x, btn_back.y))
+    back_txt = font_small.render("← 返回", True, WHITE)
+    screen.blit(back_txt, back_txt.get_rect(center=btn_back.center))
+
+    return btn_back, btn_autosave

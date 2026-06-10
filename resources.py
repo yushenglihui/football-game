@@ -4,7 +4,7 @@
 """
 
 import pygame
-from utils import create_gradient_surface
+from utils import create_gradient_surface, get_safe_font
 
 
 class ResourceManager:
@@ -31,11 +31,8 @@ class ResourceManager:
         """获取或创建字体，结果无限期缓存"""
         key = (family, size, bold)
         if key not in self._fonts:
-            try:
-                self._fonts[key] = pygame.font.SysFont(family, size, bold=bold)
-            except Exception:
-                # 回退到默认字体
-                self._fonts[key] = pygame.font.Font(None, size)
+            font, _ = get_safe_font(family, size, bold)
+            self._fonts[key] = font
         return self._fonts[key]
 
     # ============================================================
@@ -89,6 +86,8 @@ class ResourceManager:
             ("Impact", 90, False),        # goal glow
             ("Impact", 60, False),        # goal flash
             ("Impact", 100, False),       # highlight text
+            # Arial (队徽文字)
+            ("Arial", 20, True),          # logo short name
         ]
         for family, size, bold in common_fonts:
             self.get_font(family, size, bold)
@@ -110,3 +109,17 @@ class ResourceManager:
     def get_or_create_field(self, constructor_fn):
         """获取或创建缓存的场地图。constructor_fn 仅在首次调用时执行"""
         return self.get_surface("_cached_field", constructor_fn)
+
+    # ============================================================
+    #  队徽缩放缓存（避免每帧 pygame.transform.scale）
+    # ============================================================
+
+    def get_logo_scaled(self, logo_surface, target_w, target_h):
+        """获取预缩放的队徽，结果无限期缓存。
+        使用 id(logo_surface) 作为原始图标识，同一原图同尺寸只缩放一次。
+        """
+        logo_id = id(logo_surface)
+        key = f"_logo_{logo_id}_{target_w}x{target_h}"
+        def _scale():
+            return pygame.transform.scale(logo_surface, (target_w, target_h))
+        return self.get_surface(key, _scale)

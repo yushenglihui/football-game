@@ -14,7 +14,7 @@ from constants import *
 # ============================================================
 
 class PowerUpType:
-    """道具类型枚举 + 属性"""
+    """道具类型枚举 + 属性（优先从 config.json 加载，缺失时使用硬编码回退）"""
     SUPER_SHOT = 'super_shot'
     FREEZE = 'freeze'
     GIANT_KEEPER = 'giant_keeper'
@@ -22,59 +22,67 @@ class PowerUpType:
     SPEED_BOOST = 'speed_boost'
     INVISIBLE_BALL = 'invisible'
 
-    # 每种道具的属性
-    PROPERTIES = {
+    # 硬编码回退默认值（config.json 缺失或加载失败时使用）
+    _FALLBACK_PROPERTIES = {
         SUPER_SHOT: {
-            'name': '超级射门',
-            'icon': '🔥',
-            'color': (255, 100, 0),
-            'glow_color': (255, 150, 50),
-            'duration': 480,         # 8秒 @60fps（或直到射门）
-            'description': '下一次射门力量翻倍！',
+            'name': '超级射门', 'icon': '🔥',
+            'color': (255, 100, 0), 'glow_color': (255, 150, 50),
+            'duration': 480, 'description': '下一次射门力量翻倍！',
         },
         FREEZE: {
-            'name': '冰冻',
-            'icon': '❄️',
-            'color': (100, 200, 255),
-            'glow_color': (180, 230, 255),
-            'duration': 180,         # 3秒
-            'description': '冻结对手3秒！',
+            'name': '冰冻', 'icon': '❄️',
+            'color': (100, 200, 255), 'glow_color': (180, 230, 255),
+            'duration': 180, 'description': '冻结对手3秒！',
         },
         GIANT_KEEPER: {
-            'name': '巨大化',
-            'icon': '🧤',
-            'color': (255, 215, 0),
-            'glow_color': (255, 240, 150),
-            'duration': 360,         # 6秒
-            'description': '你的守门员扑救范围翻倍！',
+            'name': '巨大化', 'icon': '🧤',
+            'color': (255, 215, 0), 'glow_color': (255, 240, 150),
+            'duration': 360, 'description': '你的守门员扑救范围翻倍！',
         },
         MAGNET: {
-            'name': '磁铁脚',
-            'icon': '🧲',
-            'color': (200, 50, 255),
-            'glow_color': (220, 120, 255),
-            'duration': 300,         # 5秒
-            'description': '球自动吸附到你脚下！',
+            'name': '磁铁脚', 'icon': '🧲',
+            'color': (200, 50, 255), 'glow_color': (220, 120, 255),
+            'duration': 300, 'description': '球自动吸附到你脚下！',
         },
         SPEED_BOOST: {
-            'name': '加速',
-            'icon': '⚡',
-            'color': (50, 255, 100),
-            'glow_color': (130, 255, 160),
-            'duration': 300,         # 5秒
-            'description': '移动速度提升60%！',
+            'name': '加速', 'icon': '⚡',
+            'color': (50, 255, 100), 'glow_color': (130, 255, 160),
+            'duration': 300, 'description': '移动速度提升60%！',
         },
         INVISIBLE_BALL: {
-            'name': '隐身球',
-            'icon': '👻',
-            'color': (180, 180, 200),
-            'glow_color': (210, 210, 230),
-            'duration': 240,         # 4秒
-            'description': '球变为半透明，对手难以判断！',
+            'name': '隐身球', 'icon': '👻',
+            'color': (180, 180, 200), 'glow_color': (210, 210, 230),
+            'duration': 240, 'description': '球变为半透明，对手难以判断！',
         },
     }
 
-    ALL_TYPES = list(PROPERTIES.keys())
+    # 运行时属性缓存（惰性加载）
+    _properties_cache = None
+
+    @classmethod
+    def _load_properties(cls):
+        """惰性加载道具属性：优先从 config.json，缺失时使用硬编码回退"""
+        if cls._properties_cache is not None:
+            return
+        cls._properties_cache = {}  # 防止未捕获异常导致 PROPERTIES 为 None
+        try:
+            from config_manager import ConfigManager
+            cfg = ConfigManager.get_instance()
+            config_props = cfg.get_powerup_properties()
+        except Exception:
+            config_props = {}
+
+        cls._properties_cache = {}
+        for key, fallback in cls._FALLBACK_PROPERTIES.items():
+            if key in config_props:
+                merged = dict(fallback)
+                merged.update(config_props[key])
+                cls._properties_cache[key] = merged
+            else:
+                cls._properties_cache[key] = dict(fallback)
+
+
+    ALL_TYPES = list(_FALLBACK_PROPERTIES.keys())
 
     @classmethod
     def get_random(cls, exclude=None):
@@ -83,6 +91,12 @@ class PowerUpType:
         if exclude and exclude in types:
             types.remove(exclude)
         return random.choice(types)
+
+
+# 惰性加载道具属性：优先 config.json → 硬编码回退
+# 模块加载后替换 PROPERTIES 为实际值，所有现有代码无缝兼容
+PowerUpType._load_properties()
+PowerUpType.PROPERTIES = PowerUpType._properties_cache
 
 
 # ============================================================
@@ -104,9 +118,9 @@ class PowerUp:
         self.timer = self.LIFETIME
         self.bob_offset = random.uniform(0, math.pi * 2)  # 浮动动画相位
 
-    def update(self):
+    def update(self, dt=1/60):
         """更新道具状态"""
-        self.timer -= 1
+        self.timer -= dt * 60
 
     @property
     def is_expired(self):
@@ -185,8 +199,8 @@ class ActiveEffect:
     def is_expired(self):
         return self.remaining <= 0
 
-    def update(self):
-        self.remaining -= 1
+    def update(self, dt=1/60):
+        self.remaining -= dt * 60
 
 
 class EffectManager:
@@ -210,10 +224,10 @@ class EffectManager:
         self.effects.append(ActiveEffect(pu_type, duration, target_player, target_goalkeeper,
                                         owner_player))
 
-    def update(self):
+    def update(self, dt=1/60):
         """更新所有效果，移除已过期的"""
         for e in self.effects:
-            e.update()
+            e.update(dt)
         self.effects = [e for e in self.effects if not e.is_expired]
 
     def has_effect(self, pu_type, target_player=None, target_goalkeeper=None):
@@ -280,8 +294,8 @@ class PowerUpSpawner:
     def __init__(self):
         self.timer = random.randint(180, self.SPAWN_INTERVAL)  # 首次生成稍快
 
-    def update(self):
-        self.timer -= 1
+    def update(self, dt=1/60):
+        self.timer -= dt * 60
 
     @property
     def should_spawn(self):

@@ -74,23 +74,44 @@ class WeatherParticle:
         """是否已离开屏幕"""
         return self.y > SCREEN_HEIGHT + 20 or self.x < -50 or self.x > SCREEN_WIDTH + 50
 
+    # 预渲染的粒子模板（类级别，所有实例共享）
+    _rain_template = None
+    _snow_templates = {}  # size → Surface 缓存
+
+    @classmethod
+    def _get_rain_template(cls):
+        """获取预渲染的雨滴模板"""
+        if cls._rain_template is None:
+            cls._rain_template = pygame.Surface((4, 12), pygame.SRCALPHA)
+            pygame.draw.line(cls._rain_template, (255, 255, 255, 255),
+                           (2, 1), (2, 10), 2)
+        return cls._rain_template
+
+    @classmethod
+    def _get_snow_template(cls, size):
+        """获取预渲染的雪花模板"""
+        s = int(size)
+        if s not in cls._snow_templates:
+            sz = s * 4
+            surf = pygame.Surface((sz, sz), pygame.SRCALPHA)
+            c = s * 2
+            pygame.draw.circle(surf, (255, 255, 255, 128), (c, c), int(s * 1.5))
+            pygame.draw.circle(surf, (255, 255, 255, 255), (c, c), s)
+            pygame.draw.circle(surf, (255, 255, 255, 85), (c - 1, c - 1), int(s * 0.4))
+            cls._snow_templates[s] = surf
+        return cls._snow_templates[s]
+
     def draw(self, screen):
-        """绘制粒子"""
+        """绘制粒子（使用预渲染模板，避免每帧分配Surface）"""
         if self.weather_type == WeatherType.RAINY:
-            # 雨滴：细长线段
-            end_y = self.y + 8
-            s = pygame.Surface((2, 10), pygame.SRCALPHA)
-            pygame.draw.line(s, (*self.color, self.alpha),
-                           (1, 0), (1, 8), max(1, int(self.size)))
-            screen.blit(s, (int(self.x) - 1, int(self.y)))
+            template = self._get_rain_template()
+            template.set_alpha(self.alpha)
+            screen.blit(template, (int(self.x) - 2, int(self.y) - 2))
         else:
-            # 雪花：带发光的小圆
-            s = pygame.Surface((int(self.size * 4), int(self.size * 4)), pygame.SRCALPHA)
-            c = int(self.size * 2)
-            pygame.draw.circle(s, (*self.color, self.alpha // 2), (c, c), int(self.size * 1.5))
-            pygame.draw.circle(s, (*self.color, self.alpha), (c, c), int(self.size))
-            pygame.draw.circle(s, (255, 255, 255, self.alpha // 3), (c - 1, c - 1), int(self.size * 0.4))
-            screen.blit(s, (int(self.x - self.size * 2), int(self.y - self.size * 2)))
+            template = self._get_snow_template(int(self.size))
+            s = int(self.size)
+            template.set_alpha(self.alpha)
+            screen.blit(template, (int(self.x - s * 2), int(self.y - s * 2)))
 
 
 class WeatherSystem:

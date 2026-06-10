@@ -11,53 +11,95 @@ from utils import create_gradient_surface
 from resources import ResourceManager
 
 class TrainingPlayer:
-    """训练模式专用球员类"""
+    """训练模式球员包装 — 继承核心 Player 类以复用绘制和基础属性"""
     def __init__(self, x, y, color, controls):
-        self.x = x
-        self.y = y
-        self.color = color
-        self.facing = 0
-        self.controls = controls
-        self.size = PLAYER_SIZE
-        self.shoot_charge = 0  # 射门蓄力
+        from player import Player as CorePlayer
+        # 使用核心 Player 的完整功能，但传递训练所需的简化属性
+        self._player = CorePlayer(x, y, color, 'left', controls, {
+            'speed': 80, 'shoot': 70, 'pass': 70, 'dribble': 70, 'stamina': 80, 'defense': 60,
+        })
+        self._player.stamina = 100
+        self.shoot_charge = 0       # 训练专用：射门蓄力 (0-100)
         self.max_shoot_charge = 100
         self.is_charging = False
-    
+        self.controls = controls
+
+    # 代理核心属性到内部 Player
+    @property
+    def x(self): return self._player.x
+    @x.setter
+    def x(self, v): self._player.x = float(v)
+    @property
+    def y(self): return self._player.y
+    @y.setter
+    def y(self, v): self._player.y = float(v)
+    @property
+    def color(self): return self._player.color
+    @color.setter
+    def color(self, v): self._player.color = v
+    @property
+    def facing(self): return self._player.facing
+    @facing.setter
+    def facing(self, v): self._player.facing = float(v)
+    @property
+    def size(self): return PLAYER_SIZE
+
     def draw(self, screen):
-        """绘制球员"""
-        pygame.draw.circle(screen, self.color, (int(self.x), int(self.y)), self.size)
-        pygame.draw.circle(screen, WHITE, (int(self.x), int(self.y)), self.size, 2)
-        
-        indicator_x = self.x + math.cos(self.facing) * (self.size + 5)
-        indicator_y = self.y + math.sin(self.facing) * (self.size + 5)
-        pygame.draw.circle(screen, GOLD_TEAM, (int(indicator_x), int(indicator_y)), 5)
+        """绘制球员（使用核心 Player 的完整绘制逻辑）"""
+        self._player.draw(screen)
 
 
 class TrainingBall:
-    """训练模式专用球类"""
+    """训练模式球包装 — 使用核心 Ball 类，仅覆盖训练所需的简化行为"""
     def __init__(self):
-        self.x = 0
-        self.y = 0
-        self.vx = 0
-        self.vy = 0
-        self.owner = None
-    
+        from ball import Ball as CoreBall
+        self._ball = CoreBall()
+
+    # 代理属性
+    @property
+    def x(self): return self._ball.x
+    @x.setter
+    def x(self, v): self._ball.x = float(v)
+    @property
+    def y(self): return self._ball.y
+    @y.setter
+    def y(self, v): self._ball.y = float(v)
+    @property
+    def vx(self): return self._ball.vx
+    @vx.setter
+    def vx(self, v): self._ball.vx = float(v)
+    @property
+    def vy(self): return self._ball.vy
+    @vy.setter
+    def vy(self, v): self._ball.vy = float(v)
+    @property
+    def owner(self): return self._ball.owner
+    @owner.setter
+    def owner(self, v): self._ball.owner = v
+
     def update(self):
-        """更新球的物理状态"""
-        if self.owner is None:
-            self.x += self.vx
-            self.y += self.vy
-            self.vx *= 0.98
-            self.vy *= 0.98
-            speed = math.hypot(self.vx, self.vy)
+        """更新球的物理状态（训练简化版：无边界反弹、无旋转）"""
+        self._ball.owner = self._ball.owner  # 保持 owner 引用
+        if self._ball.owner is None:
+            self._ball.x += self._ball.vx
+            self._ball.y += self._ball.vy
+            self._ball.vx *= 0.98
+            self._ball.vy *= 0.98
+            speed = math.hypot(self._ball.vx, self._ball.vy)
             if speed < 0.5:
-                self.vx = 0
-                self.vy = 0
-    
+                self._ball.vx = 0
+                self._ball.vy = 0
+
     def draw(self, screen):
-        """绘制球"""
-        pygame.draw.circle(screen, WHITE, (int(self.x), int(self.y)), BALL_SIZE)
-        pygame.draw.circle(screen, BLACK, (int(self.x), int(self.y)), BALL_SIZE, 2)
+        """绘制球（使用核心 Ball 绘制逻辑，禁用训练不需要的特性）"""
+        # 临时禁用训练不相关的效果
+        saved_invisible = self._ball.invisible_active
+        saved_super = self._ball.super_shot_active
+        self._ball.invisible_active = False
+        self._ball.super_shot_active = False
+        self._ball.draw(screen)
+        self._ball.invisible_active = saved_invisible
+        self._ball.super_shot_active = saved_super
 
 
 class TrainingManager:
@@ -91,7 +133,26 @@ class TrainingManager:
         self.penalty_animation_frame = 0
         self.penalty_shoot_delay = 0      # AI 射门延迟
         self.penalty_ai_jump = None       # AI 守门员扑救方向
-    
+
+    @property
+    def bests(self):
+        return self.training_best
+
+    @property
+    def unlocks(self):
+        return self.training_unlocks
+
+    def load_progress(self, bests, unlocks):
+        """从存档恢复训练进度"""
+        if bests:
+            for mode, score in bests.items():
+                if score > self.training_best.get(mode, 0):
+                    self.training_best[mode] = score
+        if unlocks:
+            for mode, unlocked in unlocks.items():
+                if unlocked:
+                    self.training_unlocks[mode] = True
+
     def start_training(self, mode):
         """开始训练"""
         self.training_mode = mode
@@ -214,17 +275,16 @@ class TrainingManager:
         dx, dy = 0, 0
         if keys[self.player.controls['left']]:
             dx -= speed
-            self.player.facing = math.pi
         if keys[self.player.controls['right']]:
             dx += speed
-            self.player.facing = 0
         if keys[self.player.controls['up']]:
             dy -= speed
-            self.player.facing = -math.pi / 2
         if keys[self.player.controls['down']]:
             dy += speed
-            self.player.facing = math.pi / 2
-        
+        # 使用 atan2 正确处理斜向移动朝向
+        if dx != 0 or dy != 0:
+            self.player.facing = math.atan2(dy, dx)
+
         self.player.x = max(FIELD_LEFT + 30, min(FIELD_RIGHT - 30, self.player.x + dx))
         self.player.y = max(FIELD_TOP + 150, min(FIELD_BOTTOM - 30, self.player.y + dy))
         
@@ -235,7 +295,7 @@ class TrainingManager:
         # 蓄力射门
         if keys[self.player.controls['kick']] and self.ball.owner == self.player:
             self.player.is_charging = True
-            self.player.shoot_charge = min(self.player.max_shoot_charge, self.player.shoot_charge + 3)
+            self.player.shoot_charge = min(self.player.max_shoot_charge, self.player.shoot_charge + SHOOT_CHARGE_RATE * dt)
         elif self.player.is_charging and self.ball.owner == self.player:
             self.player.is_charging = False
             power = 6 + (self.player.shoot_charge / self.player.max_shoot_charge) * 12
@@ -298,17 +358,16 @@ class TrainingManager:
         dx, dy = 0, 0
         if keys[self.player.controls['left']]:
             dx -= speed
-            self.player.facing = math.pi
         if keys[self.player.controls['right']]:
             dx += speed
-            self.player.facing = 0
         if keys[self.player.controls['up']]:
             dy -= speed
-            self.player.facing = -math.pi / 2
         if keys[self.player.controls['down']]:
             dy += speed
-            self.player.facing = math.pi / 2
-        
+        # 使用 atan2 正确处理斜向移动朝向
+        if dx != 0 or dy != 0:
+            self.player.facing = math.atan2(dy, dx)
+
         self.player.x = max(FIELD_LEFT + 30, min(FIELD_RIGHT - 30, self.player.x + dx))
         self.player.y = max(FIELD_TOP + 30, min(FIELD_BOTTOM - 30, self.player.y + dy))
         
@@ -372,7 +431,7 @@ class TrainingManager:
             self.shoot_delay = random.randint(30, 60)  # 短延迟
         
         if self.shoot_delay > 0:
-            self.shoot_delay -= 1
+            self.shoot_delay -= dt * 60
         
         # 检查扑救/封堵
         dist = math.hypot(self.player.x - self.ball.x, self.player.y - self.ball.y)
@@ -381,8 +440,8 @@ class TrainingManager:
             self.ball.vx, self.ball.vy = 0, 0
             self.shoot_delay = random.randint(20, 40)
         
-        # 球进入球门
-        if self.ball.y < FIELD_TOP + 70 and CENTER_X - 80 < self.ball.x < CENTER_X + 80:
+        # 球进入球门（120px宽，与视觉球门一致）
+        if self.ball.y < FIELD_TOP + 70 and CENTER_X - 60 < self.ball.x < CENTER_X + 60:
             self.ball.vx, self.ball.vy = 0, 0
             self.shoot_delay = random.randint(20, 40)
         
@@ -417,7 +476,7 @@ class TrainingManager:
     
     def end_training(self):
         """结束训练"""
-        if self.training_score > self.training_best[self.training_mode]:
+        if self.training_score > self.training_best.get(self.training_mode, 0):
             self.training_best[self.training_mode] = self.training_score
         
         if self.training_mode == 'shooting' and self.training_score >= 10:
@@ -479,8 +538,9 @@ class TrainingManager:
         self.training_time += dt
         
         if self.penalty_animation_frame > 0:
-            self.penalty_animation_frame -= 1
-            if self.penalty_animation_frame == 0:
+            self.penalty_animation_frame -= dt * 60
+            if self.penalty_animation_frame <= 0:
+                self.penalty_animation_frame = 0
                 # 一轮 = 玩家射门 + AI射门。只有 AI 射门动画结束后才算完整一轮。
                 if self.penalty_phase == 'shoot':
                     # AI 刚射完门（phase 已切回 shoot），这一轮完整结束
@@ -507,11 +567,11 @@ class TrainingManager:
             return
         
         if self.penalty_phase == 'shoot':
-            self.update_penalty_shoot(keys)
+            self.update_penalty_shoot(keys, dt)
         else:
-            self.update_penalty_defend(keys)
+            self.update_penalty_defend(keys, dt)
     
-    def update_penalty_shoot(self, keys):
+    def update_penalty_shoot(self, keys, dt=1/60):
         """更新点球射门阶段"""
         # 固定玩家在点球点位置
         self.player.y = CENTER_Y + 120
@@ -530,11 +590,11 @@ class TrainingManager:
         # 蓄力射门
         if keys[self.player.controls['kick']]:
             self.penalty_is_charging = True
-            self.penalty_kick_power = min(100, self.penalty_kick_power + 3)
+            self.penalty_kick_power = min(100, self.penalty_kick_power + SHOOT_CHARGE_RATE * dt)
         elif self.penalty_is_charging and self.penalty_kick_power > 10:
             self.execute_penalty_kick()
     
-    def update_penalty_defend(self, keys):
+    def update_penalty_defend(self, keys, dt=1/60):
         """更新点球防守阶段"""
         # 固定玩家在球门线位置
         self.player.y = FIELD_TOP + 55 + 25  # goal_top + 25
@@ -550,7 +610,7 @@ class TrainingManager:
         if self.penalty_shoot_delay <= 0:
             self.execute_ai_penalty()
         else:
-            self.penalty_shoot_delay -= 1
+            self.penalty_shoot_delay -= dt * 60
     
     def execute_penalty_kick(self):
         """执行玩家点球射门"""
@@ -590,9 +650,11 @@ class TrainingManager:
         if is_goal:
             self.penalty_player_score += 1
         
-        # 切换到防守阶段
+        # 切换到防守阶段 — 为AI生成稳定站位
         self.penalty_phase = 'defend'
         self.penalty_shoot_delay = 60  # 延迟1秒后AI射门
+        self.ai_shooter_x = CENTER_X + random.randint(-100, 100)
+        self.ai_shooter_y = CENTER_Y + 120
     
     def execute_ai_penalty(self):
         """执行AI点球"""
@@ -698,7 +760,9 @@ class TrainingManager:
             screen.blit(goal_label, (goal['x'] + goal['width'] // 2 - goal_label.get_width() // 2, goal['y'] - 35))
             
             power_hint_rect = pygame.Rect(CENTER_X - 100, FIELD_BOTTOM + 20, 200, 50)
-            pygame.draw.rect(screen, (30, 40, 60, 200), power_hint_rect, border_radius=10)
+            hint_surf = pygame.Surface((power_hint_rect.width, power_hint_rect.height), pygame.SRCALPHA)
+            hint_surf.fill((30, 40, 60, 200))
+            screen.blit(hint_surf, power_hint_rect.topleft)
             pygame.draw.rect(screen, BLUE_TEAM, power_hint_rect, 2)
             power_text = font_small.render("按住空格蓄力射门", True, WHITE)
             screen.blit(power_text, power_text.get_rect(center=(CENTER_X, FIELD_BOTTOM + 45)))
@@ -715,7 +779,9 @@ class TrainingManager:
             for i, (x, y) in enumerate(self.path_checkpoints):
                 color = GREEN_NEON if i < self.current_checkpoint else BLUE_TEAM if i == self.current_checkpoint else (100, 100, 120)
                 pygame.draw.circle(screen, color, (x, y), 12, 3)
-                pygame.draw.circle(screen, (*color, 50), (x, y), 8)
+                inner_s = pygame.Surface((16, 16), pygame.SRCALPHA)
+                pygame.draw.circle(inner_s, (*color, 50), (8, 8), 8)
+                screen.blit(inner_s, (x - 8, y - 8))
                 num_text = font_small.render(str(i + 1), True, WHITE)
                 screen.blit(num_text, (x - 5, y - 7))
             
@@ -728,7 +794,9 @@ class TrainingManager:
             end_x, end_y = self.path_checkpoints[-1]
             
             pygame.draw.circle(screen, BLUE_TEAM, (start_x, start_y), 20, 3)
-            pygame.draw.circle(screen, (*BLUE_TEAM, 30), (start_x, start_y), 15)
+            start_s = pygame.Surface((30, 30), pygame.SRCALPHA)
+            pygame.draw.circle(start_s, (*BLUE_TEAM, 30), (15, 15), 15)
+            screen.blit(start_s, (start_x - 15, start_y - 15))
             start_text = font_medium.render("起点", True, BLUE_TEAM)
             screen.blit(start_text, (start_x - 30, start_y - 40))
             
@@ -737,8 +805,10 @@ class TrainingManager:
             screen.blit(finish_text, (end_x - 30, end_y - 40))
         
         elif self.training_mode == 'defense':
-            # 禁区标记
-            pygame.draw.rect(screen, (50, 100, 50, 40), (CENTER_X - 150, FIELD_TOP + 50, 300, 150))
+            # 禁区标记（使用 SRCALPHA Surface 避免 RGBA 直接绘制到普通屏幕）
+            zone_s = pygame.Surface((300, 150), pygame.SRCALPHA)
+            zone_s.fill((50, 100, 50, 40))
+            screen.blit(zone_s, (CENTER_X - 150, FIELD_TOP + 50))
             pygame.draw.rect(screen, GREEN_NEON, (CENTER_X - 150, FIELD_TOP + 50, 300, 150), 2, border_radius=5)
             
             # 球门
@@ -806,13 +876,13 @@ class TrainingManager:
             else:
                 # 防守阶段：玩家作为守门员在球门
 
-                # AI射手显示
-                ai_shooter_x = CENTER_X + random.randint(-100, 100)
-                ai_shooter_y = CENTER_Y + 120
-                pygame.draw.circle(screen, RED_TEAM, (ai_shooter_x, ai_shooter_y), 12)
-                pygame.draw.circle(screen, WHITE, (ai_shooter_x, ai_shooter_y), 12, 2)
+                # AI射手显示（位置在进入防守阶段时生成，不会每帧跳动）
+                ax = getattr(self, 'ai_shooter_x', CENTER_X)
+                ay = getattr(self, 'ai_shooter_y', CENTER_Y + 120)
+                pygame.draw.circle(screen, RED_TEAM, (ax, ay), 12)
+                pygame.draw.circle(screen, WHITE, (ax, ay), 12, 2)
                 ai_label = font_small.render("AI", True, RED_TEAM)
-                screen.blit(ai_label, (ai_shooter_x - 12, ai_shooter_y - 28))
+                screen.blit(ai_label, (ax - 12, ay - 28))
             
             # 蓄力条
             if self.penalty_is_charging:
@@ -847,11 +917,15 @@ class TrainingManager:
             (x, stripe_y - 4)
         ])
         
-        pygame.draw.polygon(screen, (255, 255, 255, 50), [
-            (x, y - cone_height),
-            (x + cone_radius * 0.3, y + 2),
-            (x, y + 2)
+        shade_s = pygame.Surface((int(cone_radius * 0.6) + 4, cone_height + 4), pygame.SRCALPHA)
+        sx = int(cone_radius * 0.3) + 2
+        sy = cone_height // 2 + 2
+        pygame.draw.polygon(shade_s, (255, 255, 255, 50), [
+            (sx, sy - cone_height // 2),
+            (sx + int(cone_radius * 0.3), sy + 2),
+            (sx, sy + 2)
         ])
+        screen.blit(shade_s, (x - sx, y - sy))
     
     def draw_training_hud(self, screen, font_medium, font_small):
         """绘制训练HUD"""
@@ -864,13 +938,15 @@ class TrainingManager:
         screen.blit(panel_bg, (panel_x, panel_y))
         
         for i in range(3):
-            pygame.draw.rect(screen, (0, 200, 100, 30 - i * 10), 
-                           (panel_x - i, panel_y - i, panel_w + i * 2, panel_h + i * 2), 2, border_radius=15)
+            glow_s = pygame.Surface((panel_w + i * 2, panel_h + i * 2), pygame.SRCALPHA)
+            pygame.draw.rect(glow_s, (0, 200, 100, 30 - i * 10), glow_s.get_rect(), 2, border_radius=15)
+            screen.blit(glow_s, (panel_x - i, panel_y - i))
         pygame.draw.rect(screen, GREEN_NEON, (panel_x, panel_y, panel_w, panel_h), 2, border_radius=15)
         
         # 非点球模式显示模式名（点球模式由 round text 替代）
         if self.training_mode != 'penalty':
-            mode_name = TRAINING_MODES[self.training_mode]['name']
+            mode_cfg = TRAINING_MODES.get(self.training_mode, {})
+            mode_name = mode_cfg.get('name', self.training_mode) if mode_cfg else self.training_mode
             name_surf = font_medium.render(mode_name, True, WHITE)
             screen.blit(name_surf, (panel_x + 25, panel_y + 22))
         
@@ -919,7 +995,7 @@ class TrainingManager:
             screen.blit(best_surf, (panel_x + 160, panel_y + 52))
         else:
             score_surf = font_medium.render(f"🏆 得分: {self.training_score}", True, YELLOW_NEON)
-            best_surf = font_small.render(f"最佳: {self.training_best[self.training_mode]}", True, (180, 180, 200))
+            best_surf = font_small.render(f"最佳: {self.training_best.get(self.training_mode, 0)}", True, (180, 180, 200))
             
             screen.blit(score_surf, (panel_x + 25, panel_y + 52))
             screen.blit(best_surf, (panel_x + 160, panel_y + 56))

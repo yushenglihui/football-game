@@ -2,6 +2,7 @@
 import pygame
 from states.base import GameState
 from ui import draw_difficulty_select
+from sound_manager import SoundManager
 
 
 class DifficultySelectState(GameState):
@@ -10,16 +11,21 @@ class DifficultySelectState(GameState):
             return "MODE_SELECT"
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             mp = event.pos
+            sm = SoundManager.get_instance()
             if self.game.btn_easy.collidepoint(mp):
+                sm.play("menu_click")
                 self.game.ai_difficulty = 'easy'
                 return "SETUP"
             elif self.game.btn_normal.collidepoint(mp):
+                sm.play("menu_click")
                 self.game.ai_difficulty = 'normal'
                 return "SETUP"
             elif self.game.btn_hard.collidepoint(mp):
+                sm.play("menu_click")
                 self.game.ai_difficulty = 'hard'
                 return "SETUP"
             elif self.game.btn_back_diff.collidepoint(mp):
+                sm.play("menu_click")
                 return "MODE_SELECT"
         return None
 

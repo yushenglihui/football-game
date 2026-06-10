@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "seedance-1.5-pro": {
+      "command": "node",
+      "args": [
+        "C:/Users/JesseLingard/.claude/skills/seedance-2-mcp/dist/index.js"
+      ],
+      "env": {
+        "ARK_API_KEY": "ark-32ad7f29-d526-408f-ba7e-8f73e51fc87a-a021f"
+      }
+    }
+  }
+}

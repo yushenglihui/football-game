@@ -5,6 +5,7 @@ from constants import CENTER_X, SCREEN_WIDTH, SCREEN_HEIGHT, GOLD_TEAM, WHITE, S
 from sound_manager import SoundManager
 from config_manager import ConfigManager
 from ui import draw_settings_screen
+from slider_utils import slider_volume_from_pos, apply_slider_volume
 
 
 class SettingsState(GameState):
@@ -62,6 +63,14 @@ class SettingsState(GameState):
             rx = card_start_x + i * (card_w + card_gap)
             self._resolution_rects.append((pygame.Rect(rx, card_y, card_w, card_h), w, h))
 
+    def _get_slider_map(self):
+        """构建滑块名称→rect的映射"""
+        return {
+            "master": self._slider_master,
+            "bgm": self._slider_bgm,
+            "sfx": self._slider_sfx,
+        }
+
     # ============================================================
     #  事件处理
     # ============================================================
@@ -94,19 +103,15 @@ class SettingsState(GameState):
                     return None
 
                 # 滑块拖拽
-                slider_map = {
-                    "master": self._slider_master,
-                    "bgm": self._slider_bgm,
-                    "sfx": self._slider_sfx,
-                }
+                slider_map = self._get_slider_map()
                 for name, rect in slider_map.items():
                     hit_rect = pygame.Rect(rect.x - 10, rect.y - 10,
                                           rect.width + 20, rect.height + 20)
                     if hit_rect.collidepoint(mp):
                         self._drag_slider = name
-                        vol = self._slider_volume_from_pos(name, mp[0])
+                        vol = slider_volume_from_pos(slider_map, name, mp[0])
                         if vol is not None:
-                            self._apply_slider_volume(name, vol, sm)
+                            apply_slider_volume(name, vol, sm)
                         return None
 
             # === 显示标签 ===
@@ -114,48 +119,23 @@ class SettingsState(GameState):
                 for rect, w, h in self._resolution_rects:
                     if rect.collidepoint(mp):
                         cfg = ConfigManager.get_instance()
-                        cfg.set("display.screen_width", w)
-                        cfg.set("display.screen_height", h)
+                        current_w = cfg.get("display.screen_width", 1000)
+                        current_h = cfg.get("display.screen_height", 620)
+                        if w != current_w or h != current_h:
+                            cfg.set("display.screen_width", w)
+                            cfg.set("display.screen_height", h)
+                            cfg.set("display.needs_restart", True)
                         return None
 
         elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
             self._drag_slider = None
 
         elif event.type == pygame.MOUSEMOTION and self._drag_slider:
-            vol = self._slider_volume_from_pos(self._drag_slider, event.pos[0])
+            vol = slider_volume_from_pos(self._get_slider_map(), self._drag_slider, event.pos[0])
             if vol is not None:
-                self._apply_slider_volume(self._drag_slider, vol, sm)
+                apply_slider_volume(self._drag_slider, vol, sm)
 
         return None
-
-    # ============================================================
-    #  滑块辅助方法
-    # ============================================================
-
-    def _slider_volume_from_pos(self, slider_name, mx):
-        """根据鼠标 x 位置计算滑块音量 (0.0-1.0)"""
-        slider_map = {
-            "master": self._slider_master,
-            "bgm": self._slider_bgm,
-            "sfx": self._slider_sfx,
-        }
-        rect = slider_map.get(slider_name)
-        if rect is None:
-            return None
-        ratio = (mx - rect.x) / rect.width
-        return max(0.0, min(1.0, ratio))
-
-    def _apply_slider_volume(self, name, volume, sm):
-        """应用滑块音量并持久化"""
-        if name == "bgm":
-            sm.set_bgm_volume(volume)
-            ConfigManager.get_instance().set("sound.bgm_volume", volume)
-        elif name == "sfx":
-            sm.set_sfx_volume(volume)
-            ConfigManager.get_instance().set("sound.sfx_volume", volume)
-        elif name == "master":
-            sm.set_master_volume(volume)
-            ConfigManager.get_instance().set("sound.master_volume", volume)
 
     def _toggle_sound(self, sm):
         """切换音效开关"""
@@ -178,7 +158,7 @@ class SettingsState(GameState):
         cfg = ConfigManager.get_instance()
 
         # 收集当前音量
-        slider_volumes = (sm._master_volume, sm._bgm_volume, sm._sfx_volume)
+        slider_volumes = (sm.master_volume, sm.bgm_volume, sm.sfx_volume)
         sound_enabled = cfg.get("sound.enabled", True)
 
         # 收集当前分辨率
